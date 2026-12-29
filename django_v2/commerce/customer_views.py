@@ -1,0 +1,89 @@
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import render, redirect, get_object_or_404
+from django.views.decorators.http import require_POST
+from django import forms
+from django.core.paginator import Paginator
+from decimal import Decimal
+from .models import Customer, Establishment, Product
+
+def customer_for(request):
+    if request.user.is_staff:
+        raise PermissionDenied
+    return get_object_or_404(Customer, user=request.user, active=True)
+
+def cart_data(request):
+    return request.session.get("cart", {})
+
+@login_required
+def cart(request):
+    customer_for(request)
+    data = cart_data(request)
+    products = Product.objects.filter(pk__in=data.keys(), active=True)
+    rows = []
+    total = Decimal("0")
+    for product in products:
+        quantity = data[str(product.pk)]
+        subtotal = product.price * quantity
+        rows.append({"product": product, "quantity": quantity, "subtotal": subtotal, "valid": quantity <= product.stock})
+        total += subtotal
+    return render(request, "commerce/cart.html", {"rows": rows, "total": total})
+
+@login_required
+@require_POST
+def cart_update(request, pk):
+    customer_for(request)
+    data = cart_data(request)
+    key = str(pk)
+    if request.POST.get("action") == "remove":
+        data.pop(key, None)
+    else:
+        product = get_object_or_404(Product, pk=pk, active=True)
+        try:
+            quantity = int(request.POST.get("quantity", "1"))
+        except (ValueError, TypeError):
+            quantity = 0
+        if request.POST.get("action") == "add":
+            quantity += data.get(key, 0)
+        if not 1 <= quantity <= min(product.stock, 9999):
+            from django.contrib import messages
+            messages.error(request, "Quantidade indisponível em estoque.")
+        elif key in data or len(data) < 100:
+            data[key] = quantity
+        else:
+            from django.contrib import messages
+            messages.error(request, "Limite de 100 produtos diferentes no carrinho.")
+    request.session["cart"] = data
+    return redirect("catalog" if request.POST.get("action") == "add" else "cart")
+
+class EstablishmentForm(forms.ModelForm):
+    class Meta:
+        model = Establishment
+        fields = ("name", "address")
+        labels = {"name": "Nome do estabelecimento", "address": "Endereço completo"}
+
+class ProfileForm(forms.ModelForm):
+    class Meta:
+        model = Customer
+        fields = ("name",)
+        labels = {"name": "Nome"}
+
+@login_required
+def profile(request):
+    customer = customer_for(request)
+    form = ProfileForm(request.POST or None, instance=customer)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        return redirect("profile")
+    page = Paginator(customer.establishments.filter(active=True).order_by("name", "pk"), 15).get_page(request.GET.get("page"))
+    return render(request, "commerce/profile.html", {"form": form, "page_obj": page})
+
+@login_required
+def establishment_edit(request, pk=None):
+    customer = customer_for(request)
+    instance = get_object_or_404(Establishment, pk=pk, customer=customer, active=True) if pk is not None else Establishment(customer=customer)
+    form = EstablishmentForm(request.POST or None, instance=instance)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        return redirect("profile")
+    return render(request, "commerce/establishment_form.html", {"form": form, "editing": pk is not None})
