@@ -5,6 +5,7 @@ from django.views.decorators.http import require_POST
 from django import forms
 from django.core.paginator import Paginator
 from decimal import Decimal
+from uuid import uuid4
 from .models import Customer, Establishment, Product
 
 def customer_for(request):
@@ -17,7 +18,7 @@ def cart_data(request):
 
 @login_required
 def cart(request):
-    customer_for(request)
+    customer = customer_for(request)
     data = cart_data(request)
     products = Product.objects.filter(pk__in=data.keys(), active=True)
     rows = []
@@ -27,7 +28,12 @@ def cart(request):
         subtotal = product.price * quantity
         rows.append({"product": product, "quantity": quantity, "subtotal": subtotal, "valid": quantity <= product.stock})
         total += subtotal
-    return render(request, "commerce/cart.html", {"rows": rows, "total": total})
+    if len(rows) != len(data):
+        request.session["cart"] = {str(row["product"].pk): row["quantity"] for row in rows}
+        from django.contrib import messages
+        messages.warning(request, "Produtos indisponíveis foram removidos do carrinho.")
+    token = request.session.setdefault("checkout_token", str(uuid4()))
+    return render(request, "commerce/cart.html", {"rows": rows, "total": total, "checkout_token": token, "establishments": customer.establishments.filter(active=True).order_by("name")})
 
 @login_required
 @require_POST
@@ -54,6 +60,7 @@ def cart_update(request, pk):
             from django.contrib import messages
             messages.error(request, "Limite de 100 produtos diferentes no carrinho.")
     request.session["cart"] = data
+    request.session.pop("checkout_token", None)
     return redirect("catalog" if request.POST.get("action") == "add" else "cart")
 
 class EstablishmentForm(forms.ModelForm):
@@ -87,3 +94,4 @@ def establishment_edit(request, pk=None):
         form.save()
         return redirect("profile")
     return render(request, "commerce/establishment_form.html", {"form": form, "editing": pk is not None})
+

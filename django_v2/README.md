@@ -1,7 +1,7 @@
-# Sacolícia Django v2 — fundação experimental
+# Sacolícia Django v2 — homologação
 
-Projeto isolado do Flask. Não apontar para o banco legado. Ainda não está pronto para produção.
- 
+Projeto isolado do Flask. Não apontar para o banco legado. O fluxo PIX exige verificação manual pela gestão e um link HTTPS válido por pedido.
+
 ## Desenvolvimento local (Git Bash)
 ```sh
 cd django_v2
@@ -9,17 +9,26 @@ python -m venv .venv
 source .venv/Scripts/activate
 pip install -r requirements.txt
 export DJANGO_DEBUG=1
-python manage.py makemigrations commerce
 python manage.py migrate
 python manage.py createsuperuser
+python manage.py test commerce
 python manage.py runserver
 ```
-Admin: /admin/. Health: /healthz/.
 
-## Pendências
-- Versionar e testar migrações iniciais.
-- Validar portal privado, autenticação visual, vitrine, carrinho e gestão própria de estabelecimentos já implementados; implementar histórico e finalização.
-- Serviços transacionais de estoque, aprovação, cancelamento e confirmação manual Pix.
-- Testes de isolamento entre clientes, concorrência e permissões.
-- Importação validada dos dados legados e configuração separada no Render.
-- Não publicar nem substituir o banco existente antes da homologação.
+A gestão usa /gestao/ e o cadastro usa /admin/. Crie usuário normal no Django Admin e vincule a um Customer ativo. O cliente inicia na vitrine / e cadastra os estabelecimentos em /profile/. O estoque é reservado na aprovação do pedido e devolvido no cancelamento antes da confirmação. A gestão insere o link de cobrança Pix correspondente ao valor, verifica o recebimento no banco e conclui o pedido.
+
+## Render
+Criar serviço separado, branch django-v2, Root Directory django_v2.
+Build: pip install -r requirements.txt && python manage.py collectstatic --noinput
+Start: sh deploy-start.sh
+Health: /healthz/
+
+Ambiente:
+- DJANGO_SECRET_KEY: segredo forte, nunca no GitHub.
+- DJANGO_V2_DATABASE_URL: PostgreSQL dedicado e seguro (com SSL); não usar o banco legado ou do Facility.
+- DJANGO_ALLOWED_HOSTS: hostname do serviço
+- DJANGO_CSRF_TRUSTED_ORIGINS: origem https do serviço, se necessário.
+- DJANGO_DEBUG: não habilitar em produção.
+
+Executar testes com PostgreSQL antes de migrar clientes reais; proteger as tabelas Django contra acesso pela Data API do Supabase (preferir schema privado ou projeto dedicado com Data API desativada).
+Criar superusuário por mecanismo seguro, não com senha no código. Não há migração automática de usuários ou pedidos do Flask.

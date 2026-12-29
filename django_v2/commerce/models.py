@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.core.validators import MinValueValidator
 from decimal import Decimal
+from uuid import uuid4
 
 class Customer(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
@@ -36,6 +37,10 @@ class Order(models.Model):
         PAID = "paid", "Pagamento confirmado"
         COMPLETE = "complete", "Concluído"
         CANCELLED = "cancelled", "Cancelado"
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT)
+    checkout_token = models.UUIDField(default=uuid4, unique=True, editable=False)
+    delivery_name = models.CharField(max_length=180)
+    delivery_address = models.CharField(max_length=300)
     establishment = models.ForeignKey(Establishment, on_delete=models.PROTECT)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.REVIEW, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
@@ -50,3 +55,4 @@ class OrderItem(models.Model):
     unit_price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
     class Meta:
         constraints = [models.UniqueConstraint(fields=["order", "product"], name="unique_order_product"), models.CheckConstraint(condition=models.Q(quantity__gt=0), name="positive_order_quantity")]
+
