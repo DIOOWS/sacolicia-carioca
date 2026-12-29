@@ -25,10 +25,10 @@ Health: /healthz/
 
 Ambiente:
 - DJANGO_SECRET_KEY: segredo forte, nunca no GitHub.
-- DJANGO_V2_DATABASE_URL: PostgreSQL dedicado e seguro (com SSL); não usar o banco legado ou do Facility.
+- DJANGO_V2_DATABASE_URL: PostgreSQL seguro (com SSL), no projeto Supabase reservado para Sacolícia. Usar a conexão direta (IPv6 disponível) ou Session pooler, não Transaction pooler. O Django configura o search_path exclusivamente para o schema privado sacolicia em cada conexão. Não usar o banco do Facility. O schema deve existir e o usuário de conexão deve ter USAGE e CREATE nele; não expor sacolicia pela Data API.
 - DJANGO_ALLOWED_HOSTS: hostname do serviço
 - DJANGO_CSRF_TRUSTED_ORIGINS: origem https do serviço, se necessário.
 - DJANGO_DEBUG: não habilitar em produção.
 
-Executar testes com PostgreSQL antes de migrar clientes reais; proteger as tabelas Django contra acesso pela Data API do Supabase (preferir schema privado ou projeto dedicado com Data API desativada).
+Executar testes com PostgreSQL antes de migrar clientes reais; proteger as tabelas Django contra acesso pela Data API do Supabase (manter o schema sacolicia fora dos schemas expostos).
 Criar superusuário por mecanismo seguro, não com senha no código. Não há migração automática de usuários ou pedidos do Flask.
