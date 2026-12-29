@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% block content %}<main class="wrap"><section class="panel"><h1>{% if editing %}Editar{% else %}Novo{% endif %} estabelecimento</h1><form method="post">{% csrf_token %}{{ form.as_p }}<button>Salvar</button> <a href="{% url 'profile' %}">Cancelar</a></form></section></main>{% endblock %}
