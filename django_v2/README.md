@@ -18,7 +18,7 @@ Admin: /admin/. Health: /healthz/.
 
 ## Pendências
 - Versionar e testar migrações iniciais.
-- Portal do cliente, autenticação visual, vitrine, carrinho, histórico e gestão própria de estabelecimentos.
+- Validar portal privado, autenticação visual, vitrine, carrinho e gestão própria de estabelecimentos já implementados; implementar histórico e finalização.
 - Serviços transacionais de estoque, aprovação, cancelamento e confirmação manual Pix.
 - Testes de isolamento entre clientes, concorrência e permissões.
 - Importação validada dos dados legados e configuração separada no Render.
