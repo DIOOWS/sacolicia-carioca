@@ -6,7 +6,6 @@ from django.core.exceptions import ValidationError, PermissionDenied
 from django.core.paginator import Paginator
 from django.core.validators import URLValidator
 from django.db import transaction
-from django.db.models import F, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -24,8 +23,8 @@ def checkout(request):
         return redirect("cart")
     establishment = get_object_or_404(Establishment, pk=request.POST.get("establishment") if request.POST.get("establishment","").isdigit() else None, customer=customer, active=True)
     products = list(Product.objects.filter(pk__in=data.keys(), active=True))
-    if not data or len(products) != len(data) or any(not 1 <= data[str(p.pk)] <= p.stock for p in products):
-        messages.error(request, "Revise os produtos e as quantidades disponíveis.")
+    if not data or len(products) != len(data) or any(not 1 <= data[str(p.pk)] <= 9999 for p in products):
+        messages.error(request, "Revise os produtos e as quantidades do pedido.")
         return redirect("cart")
     total = sum((p.price * data[str(p.pk)] for p in products), Decimal("0"))
     if total > Decimal("9999999999.99"):
@@ -77,7 +76,7 @@ def management(request):
     status = request.GET.get("status", "")
     qs = Order.objects.select_related("customer").order_by("-created_at", "-pk")
     page = Paginator(qs.filter(status=status) if status in Order.Status.values else qs, 15).get_page(request.GET.get("page"))
-    stats = {"review": qs.filter(status=Order.Status.REVIEW).count(), "payment": qs.filter(status__in=[Order.Status.PAYMENT, Order.Status.ANALYSIS]).count(), "clients": Customer.objects.filter(active=True).count(), "stock": Product.objects.filter(active=True).aggregate(n=Sum("stock"))["n"] or 0}
+    stats = {"review": qs.filter(status=Order.Status.REVIEW).count(), "payment": qs.filter(status__in=[Order.Status.PAYMENT, Order.Status.ANALYSIS]).count(), "clients": Customer.objects.filter(active=True).count(), "products": Product.objects.filter(active=True).count()}
     return render(request, "commerce/management.html", {"page_obj": page, "stats": stats, "statuses": Order.Status.choices, "selected": status})
 
 @manager_required
@@ -96,18 +95,14 @@ def transition(pk, action, pix_url=""):
         items = list(order.items.order_by("product_id"))
         if not items:
             raise ValidationError("Pedido vazio.")
-        for item in items:
-            if not Product.objects.filter(pk=item.product_id, active=True, stock__gte=item.quantity).update(stock=F("stock")-item.quantity):
-                raise ValidationError("Estoque insuficiente. Nenhuma baixa foi efetuada.")
+        if Product.objects.filter(pk__in=[item.product_id for item in items], active=False).exists():
+            raise ValidationError("O pedido contém produto inativo. Confira os itens antes de aprovar.")
         order.status, order.pix_url = S.PAYMENT, pix_url
     elif action == "confirm" and order.status in (S.PAYMENT, S.ANALYSIS):
         order.status, order.paid_at = S.PAID, timezone.now()
     elif action == "complete" and order.status == S.PAID:
         order.status = S.COMPLETE
     elif action == "cancel" and order.status in (S.REVIEW, S.PAYMENT):
-        if order.status == S.PAYMENT:
-            for item in order.items.order_by("product_id"):
-                Product.objects.filter(pk=item.product_id).update(stock=F("stock")+item.quantity)
         order.status = S.CANCELLED
     elif action == "reject_payment" and order.status == S.ANALYSIS:
         order.status = S.PAYMENT

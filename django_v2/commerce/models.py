@@ -29,16 +29,34 @@ class Establishment(models.Model):
     def __str__(self):
         return self.name
 
-class Product(models.Model):
-    class Category(models.TextChoices):
-        FRUIT = "fruit", "Frutas"
-        CREAMY = "creamy", "Cremosos"
+def generate_sku():
+    return "SC-" + uuid4().hex.upper()
 
-    category = models.CharField("Categoria", max_length=12, choices=Category.choices, blank=True, default="")
+
+def generate_category_code():
+    return uuid4().hex
+
+
+class Category(models.Model):
+    code = models.CharField(max_length=32, primary_key=True, default=generate_category_code, editable=False)
+    name = models.CharField("Nome", max_length=80, unique=True)
+
+    class Meta:
+        verbose_name = "Categoria"
+        verbose_name_plural = "Categorias"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Product(models.Model):
+    category = models.ForeignKey(Category, on_delete=models.PROTECT, null=True, blank=True, verbose_name="Categoria")
     name = models.CharField("Nome", max_length=180)
-    sku = models.CharField("Código do produto (SKU)", max_length=60, unique=True)
+    sku = models.CharField("Código do produto (SKU)", max_length=60, unique=True, default=generate_sku, editable=False)
     price = models.DecimalField("Preço unitário", max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
-    stock = models.PositiveIntegerField("Estoque disponível", default=0)
+    # Mantido apenas para preservar os dados antigos; controle de estoque suspenso.
+    stock = models.PositiveIntegerField("Estoque disponível", default=0, editable=False)
     image_url = models.URLField("URL da imagem", blank=True, max_length=500)
     active = models.BooleanField("Ativo", default=True)
 

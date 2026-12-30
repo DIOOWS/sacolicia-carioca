@@ -15,7 +15,7 @@ python manage.py test commerce
 python manage.py runserver
 ```
 
-A área do cliente tem login exclusivo em /cliente/entrar/. A gestão tem login exclusivo em /gestao/entrar/ e cadastros em /admin/. O cliente não pode acessar as rotas administrativas e a gestão não pode usar o carrinho do cliente. Crie usuário normal no Django Admin e vincule a um Customer ativo. O cliente inicia na vitrine / e cadastra os estabelecimentos em /profile/. O estoque é reservado na aprovação do pedido e devolvido no cancelamento antes da confirmação. A gestão insere o link de cobrança Pix correspondente ao valor, verifica o recebimento no banco e conclui o pedido.
+A área do cliente tem login exclusivo em /cliente/entrar/. A gestão tem login exclusivo em /gestao/entrar/ e cadastros em /admin/. O cliente não pode acessar as rotas administrativas e a gestão não pode usar o carrinho do cliente. Crie usuário normal no Django Admin e vincule a um Customer ativo. O cliente inicia na vitrine / e cadastra os estabelecimentos em /profile/. O controle de estoque está suspenso: o catálogo usa a situação Ativo do produto, os pedidos não reservam nem dão baixa no estoque. Os valores antigos permanecem no banco. O SKU é gerado automaticamente e as categorias são cadastradas no Django Admin. A gestão insere o link de cobrança Pix correspondente ao valor, verifica o recebimento no banco e conclui o pedido.
 
 ## Render
 Criar serviço separado, branch django-v2, Root Directory django_v2.

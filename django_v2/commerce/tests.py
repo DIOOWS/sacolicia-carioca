@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.contrib.auth.models import User
 from django.urls import reverse
 from django.core.exceptions import ValidationError
-from .models import Customer, Establishment, Product, Order
+from .models import Category, Customer, Establishment, Product, Order
 from .order_views import transition
 
 class CommerceTests(TestCase):
@@ -25,7 +25,7 @@ class CommerceTests(TestCase):
         self.assertEqual(str(order.total),"5.00")
         transition(order.pk,"approve","https://example.com/pix")
         self.prod.refresh_from_db()
-        self.assertEqual(self.prod.stock,3)
+        self.assertEqual(self.prod.stock,5)
         with self.assertRaises(ValidationError):
             transition(order.pk,"approve","https://example.com/pix")
         self.client.post(reverse("notify_payment",args=[order.pk]))
@@ -43,18 +43,20 @@ class CommerceTests(TestCase):
         self.assertEqual(self.client.get(reverse("order_detail",args=[order.pk])).status_code,404)
         self.assertEqual(self.client.get(reverse("establishment_edit",args=[self.est.pk])).status_code,404)
         self.assertEqual(self.client.get(reverse("management")).status_code,403)
-    def test_cancel_restores_stock(self):
+    def test_cancel_leaves_legacy_stock_unchanged(self):
         order=self.buy()
         transition(order.pk,"approve","https://example.com/pix")
         transition(order.pk,"cancel")
         self.prod.refresh_from_db()
         self.assertEqual(self.prod.stock,5)
-    def test_insufficient_stock(self):
-        order=self.buy()
-        Product.objects.filter(pk=self.prod.pk).update(stock=1)
-        with self.assertRaises(ValidationError): transition(order.pk,"approve","https://example.com/pix")
+    def test_checkout_and_approval_without_stock(self):
+        Product.objects.filter(pk=self.prod.pk).update(stock=0)
+        order = self.buy()
+        transition(order.pk, "approve", "https://example.com/pix")
         order.refresh_from_db()
-        self.assertEqual(order.status,Order.Status.REVIEW)
+        self.prod.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.PAYMENT)
+        self.assertEqual(self.prod.stock, 0)
     def test_views(self):
         self.assertEqual(self.client.get(reverse("catalog")).status_code,200)
         self.assertEqual(self.client.get(reverse("profile")).status_code,200)
@@ -63,25 +65,32 @@ class CommerceTests(TestCase):
         self.client.force_login(staff)
         self.assertEqual(self.client.get(reverse("management")).status_code,200)
 
-    def test_catalog_only_shows_available_products_and_quantity(self):
+    def test_catalog_shows_active_products_without_stock_quantity(self):
         Product.objects.create(name="Sem estoque", sku="ZERO", price="2.50", stock=0)
         Product.objects.create(name="Produto inativo", sku="OFF", price="2.50", stock=9, active=False)
         response = self.client.get(reverse("catalog"))
         self.assertContains(response, "Morango")
-        self.assertContains(response, "<strong data-stock-label>5</strong> unidades disponíveis", html=True)
-        self.assertNotContains(response, "Sem estoque")
+        self.assertNotContains(response, "unidades disponíveis")
+        self.assertNotContains(response, "data-stock")
+        self.assertContains(response, "Sem estoque")
         self.assertNotContains(response, "Produto inativo")
         self.assertNotContains(response, "Gestão")
         self.assertContains(response, "Meus pedidos")
 
     def test_category_filters_and_quick_add(self):
-        self.prod.category = Product.Category.FRUIT
+        self.prod.category = Category.objects.get(pk="fruit")
         self.prod.save()
-        creamy = Product.objects.create(name="Chocolate", sku="CHO", price="4.00", stock=9, category=Product.Category.CREAMY)
+        creamy = Product.objects.create(name="Chocolate", sku="CHO", price="4.00", stock=9, category=Category.objects.get(pk="creamy"))
         response = self.client.get(reverse("catalog"), {"categoria":"fruit"})
         self.assertContains(response, "Morango")
         self.assertNotContains(response, "Chocolate")
         self.assertContains(self.client.get(reverse("catalog"), {"categoria":"creamy"}), creamy.name)
+        limited = Category.objects.create(name="Especiais")
+        Product.objects.create(name="Edição especial", price="5.00", category=limited)
+        response = self.client.get(reverse("catalog"), {"categoria": limited.pk})
+        self.assertContains(response, "Especiais")
+        self.assertContains(response, "Edição especial")
+        self.assertNotContains(response, "Morango")
         response = self.client.post(reverse("cart_update", args=[self.prod.pk]), {"action":"add", "quantity":"1", "categoria":"fruit", "q":"Morang"})
         self.assertRedirects(response, "/?q=Morang&categoria=fruit")
         self.assertEqual(self.client.session["cart"][str(self.prod.pk)], 1)
@@ -97,7 +106,7 @@ class CommerceTests(TestCase):
         self.assertEqual(self.client.get(reverse("catalog")).context["selected_establishment"], second.pk)
         self.assertEqual(self.client.get(reverse("cart")).context["selected_establishment"], second.pk)
 
-    def test_ajax_cart_quantity_stock_total_and_checkout_token(self):
+    def test_ajax_cart_quantity_total_and_checkout_token(self):
         url = reverse("cart_update",args=[self.prod.pk])
         headers = {"HTTP_X_REQUESTED_WITH":"XMLHttpRequest"}
         r = self.client.post(url, {"action":"set","quantity":2,"source":"catalog"}, **headers)
@@ -113,21 +122,26 @@ class CommerceTests(TestCase):
         self.assertNotEqual(r.json()["checkout_token"],old_token)
         self.assertEqual(self.client.session["checkout_token"], r.json()["checkout_token"])
         r = self.client.post(url, {"action":"set","quantity":6,"source":"cart"}, **headers)
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json()["quantity"],6)
+        self.assertNotIn("stock", r.json())
+        self.assertNotIn("stock", r.json()["items"][str(self.prod.pk)])
+        r = self.client.post(url, {"action":"set","quantity":10000,"source":"cart"}, **headers)
         self.assertEqual(r.status_code,400)
-        self.assertEqual(r.json()["quantity"],3)
+        self.assertEqual(r.json()["quantity"],6)
         r = self.client.post(url, {"action":"set","quantity":0,"source":"cart"}, **headers)
         self.assertEqual(r.json()["count"],0)
         self.assertEqual(r.json()["total"],"0")
         self.assertEqual(self.client.session["cart"],{})
 
-    def test_ajax_cart_keeps_stock_and_permissions(self):
+    def test_ajax_cart_ignores_stock_and_keeps_permissions(self):
         url = reverse("cart_update",args=[self.prod.pk])
         headers = {"HTTP_X_REQUESTED_WITH":"XMLHttpRequest"}
         self.client.post(url, {"action":"set","quantity":5,"source":"catalog"}, **headers)
         Product.objects.filter(pk=self.prod.pk).update(stock=2)
         r = self.client.post(url, {"action":"set","quantity":4,"source":"cart"}, **headers)
         self.assertEqual(r.status_code,200)
-        self.assertFalse(r.json()["valid"])
+        self.assertTrue(r.json()["valid"])
         r = self.client.post(url, {"action":"set","quantity":2,"source":"cart"}, **headers)
         self.assertTrue(r.json()["valid"])
         r = self.client.post(url, {"action":"bogus","quantity":0,"source":"cart"}, **headers)
@@ -192,7 +206,7 @@ class ProductPhotoTests(TestCase):
         image = SimpleUploadedFile("foto.png", buffer.getvalue(), content_type="image/png")
         with patch.dict(os.environ, {"CLOUDINARY_CLOUD_NAME":"test", "CLOUDINARY_API_KEY":"test", "CLOUDINARY_API_SECRET":"test"}):
             with patch("cloudinary.uploader.upload", return_value={"secure_url":"https://res.cloudinary.com/test/image/upload/foto.png"}) as upload:
-                form = ProductAdminForm({"name":"Limão", "sku":"LIM", "price":"3.00","stock":"10","active":True, "image_url":""}, {"image_upload":image})
+                form = ProductAdminForm({"name":"Limão", "price":"3.00","active":True, "image_url":""}, {"image_upload":image})
                 self.assertTrue(form.is_valid(), form.errors)
                 product = form.save()
                 self.assertEqual(product.image_url, "https://res.cloudinary.com/test/image/upload/foto.png")
@@ -207,10 +221,33 @@ class ProductPhotoTests(TestCase):
         self.client.force_login(staff)
         response = self.client.get(reverse("admin:commerce_product_add"))
         self.assertContains(response, "Foto do produto")
-        self.assertContains(response, "Estoque disponível")
+        self.assertNotContains(response, "Estoque disponível")
+        self.assertNotContains(response, 'name="sku"')
+        self.assertContains(response, "add_id_category")
         self.assertContains(response, 'type="file"')
         self.assertContains(self.client.get(reverse("admin:index")), "Produtos")
         self.assertContains(self.client.get(reverse("admin:index")), "Clientes")
+        self.assertContains(self.client.get(reverse("admin:index")), "Categorias")
+
+    def test_admin_creates_category_and_product_without_sku_or_stock(self):
+        staff = User.objects.create_superuser("admincatalog", "catalog@example.com", "long-password-for-test")
+        self.client.force_login(staff)
+        response = self.client.post(reverse("admin:commerce_category_add"), {"name": "Zero açúcar", "_save": "Salvar"})
+        self.assertEqual(response.status_code, 302)
+        category = Category.objects.get(name="Zero açúcar")
+        response = self.client.post(reverse("admin:commerce_product_add"), {"name": "Uva", "category": category.pk, "price": "3.00", "active": "on", "_save": "Salvar"})
+        self.assertEqual(response.status_code, 302)
+        product = Product.objects.get(name="Uva")
+        self.assertTrue(product.sku.startswith("SC-"))
+        self.assertEqual(product.stock, 0)
+        self.assertEqual(product.category, category)
+        old_sku = product.sku
+        response = self.client.post(reverse("admin:commerce_product_change", args=[product.pk]), {"name": "Uva Premium", "category": category.pk, "price": "3.50", "active": "on", "_save": "Salvar"})
+        self.assertEqual(response.status_code, 302)
+        product.refresh_from_db()
+        self.assertEqual(product.sku, old_sku)
+        second = Product.objects.create(name="Uva 2", price="3.00")
+        self.assertNotEqual(second.sku, old_sku)
 
 
 class PWATests(TestCase):

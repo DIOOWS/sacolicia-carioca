@@ -1,5 +1,6 @@
 /* Application-style navigation and cart. All persisted values remain server-authoritative. */
 (() => {
+  const MAX_QUANTITY = 9999;
   const ajaxHeaders = {"X-Requested-With": "XMLHttpRequest"};
   const money = new Intl.NumberFormat("pt-BR", {style:"currency",currency:"BRL"});
   const pending = new Map();
@@ -21,11 +22,10 @@
   function paint(form, value) {
     const output = form.querySelector("[data-quantity]");
     setText(output, value);
-    const stock = Math.min(Number(form.dataset.stock) || 0, 9999);
     const minus = form.querySelector('[value="decrease"]');
     const plus = form.querySelector('[value="add"]');
     if (minus) minus.disabled = value <= 0;
-    if (plus) plus.disabled = value >= stock;
+    if (plus) plus.disabled = value >= MAX_QUANTITY;
   }
   function updateCheckout() {
     const button = document.querySelector("[data-checkout-form] button[type=submit], [data-checkout-form] button");
@@ -41,11 +41,9 @@
       const item = rows[id];
       if (!item) continue;
       form.dataset.confirmed = item.quantity;
-      form.dataset.stock = item.stock;
       const row = form.closest("[data-product]");
       setText(row.querySelector("[data-subtotal]"), money.format(Number(item.subtotal)));
-      setText(row.querySelector("[data-stock-label]"), item.stock);
-      const warning = row.querySelector("[data-stock-error]");
+      const warning = row.querySelector("[data-quantity-error]");
       if (warning) warning.hidden = item.valid;
       if (!pending.has(id)) paint(form, item.quantity);
     }
@@ -73,8 +71,6 @@
         if (!response.headers.get("Content-Type")?.includes("application/json")) throw new Error("Não foi possível confirmar a alteração.");
         const payload = await response.json();
         form.dataset.confirmed = payload.quantity;
-        form.dataset.stock = payload.stock;
-        setText(form.closest("[data-product]")?.querySelector("[data-stock-label]"), payload.stock);
         if (!payload.ok) {
           pending.delete(id);
           paint(form, payload.quantity);
@@ -98,8 +94,7 @@
     if (navigating) return;
     const id = form.dataset.productId;
     const current = Number(form.querySelector("[data-quantity]").textContent) || 0;
-    const stock = Math.min(Number(form.dataset.stock) || 0, 9999);
-    const target = action === "remove" ? 0 : action === "decrease" ? Math.max(0,current-1) : Math.min(stock,current+1);
+    const target = action === "remove" ? 0 : action === "decrease" ? Math.max(0,current-1) : Math.min(MAX_QUANTITY,current+1);
     if (target === current) return;
     paint(form, target);
     pending.set(id, {form, target});
@@ -128,7 +123,7 @@
     if (push && url !== location.href) history.pushState({shop:true},"",url);
     else if (!push && url !== location.href) history.replaceState({shop:true},"",url);
     if (!preserveScroll) window.scrollTo(0,0);
-    cartValid = !document.querySelector("[data-stock-error]:not([hidden])");
+    cartValid = !document.querySelector("[data-quantity-error]:not([hidden])");
   }
   async function navigate(url, options = {}) {
     if (navigating) return;
@@ -206,6 +201,6 @@
   window.addEventListener("popstate", () => {
     if (nav() && customerPath(new URL(location.href))) navigate(location.href,{push:false});
   });
-  cartValid = !document.querySelector("[data-stock-error]:not([hidden])");
+  cartValid = !document.querySelector("[data-quantity-error]:not([hidden])");
   updateCheckout();
 })();

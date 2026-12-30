@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.urls import reverse_lazy
 from django.utils.html import format_html
-from .models import Customer, Establishment, Product, Order
+from .models import Customer, Establishment, Product, Order, Category
 
 logger = logging.getLogger(__name__)
 
@@ -84,15 +84,22 @@ class EstablishmentAdmin(admin.ModelAdmin):
     list_select_related = ("customer",)
 
 
+@admin.register(Category)
+class CategoryAdmin(admin.ModelAdmin):
+    list_display = ("name",)
+    search_fields = ("name",)
+
+
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     form = ProductAdminForm
-    list_display = ("photo_preview", "name", "sku", "category", "price", "stock", "active")
+    list_display = ("photo_preview", "name", "sku", "category", "price", "active")
+    list_select_related = ("category",)
     search_fields = ("name", "sku")
     list_filter = ("active", "category")
-    readonly_fields = ("photo_preview",)
+    readonly_fields = ("photo_preview", "sku")
     fieldsets = (
-        ("Dados do produto", {"fields": ("name", "sku", "category", "price", "stock", "active")}),
+        ("Dados do produto", {"fields": ("name", "category", "price", "active", "sku")}),
         ("Imagem da vitrine", {"fields": ("photo_preview", "image_upload", "image_url")}),
     )
 
