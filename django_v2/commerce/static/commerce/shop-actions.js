@@ -108,11 +108,23 @@
       url.pathname === "/cart/" || /^\/orders\/(?:\d+\/)?$/.test(url.pathname) ||
       /^\/profile\/(?:establishments\/(?:new|\d+)\/)?$/.test(url.pathname));
   }
+  function revealCategory(previousOffset = 0) {
+    const strip = document.querySelector(".category-filter");
+    if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+    strip.scrollLeft = previousOffset;
+    const active = strip.querySelector('[aria-current="true"]');
+    if (!active) return;
+    const bounds = strip.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    if (item.left < bounds.left + 4) strip.scrollLeft += item.left - bounds.left - 4;
+    else if (item.right > bounds.right - 4) strip.scrollLeft += item.right - bounds.right + 4;
+  }
   function replacePage(html, url, push, preserveScroll) {
     const next = new DOMParser().parseFromString(html, "text/html");
     if (!next.querySelector(".shop-nav") || !next.querySelector("main")) {
       location.assign(url); return;
     }
+    const previousCategoryOffset = document.querySelector(".category-filter")?.scrollLeft || 0;
     const oldMain = document.querySelector("main");
     oldMain.replaceWith(next.querySelector("main"));
     for (const selector of ["#shop-header-extra", ".shop-nav", "#shop-messages"]) {
@@ -123,6 +135,7 @@
     if (push && url !== location.href) history.pushState({shop:true},"",url);
     else if (!push && url !== location.href) history.replaceState({shop:true},"",url);
     if (!preserveScroll) window.scrollTo(0,0);
+    revealCategory(previousCategoryOffset);
     cartValid = !document.querySelector("[data-quantity-error]:not([hidden])");
   }
   async function navigate(url, options = {}) {
@@ -201,6 +214,7 @@
   window.addEventListener("popstate", () => {
     if (nav() && customerPath(new URL(location.href))) navigate(location.href,{push:false});
   });
+  revealCategory();
   cartValid = !document.querySelector("[data-quantity-error]:not([hidden])");
   updateCheckout();
 })();

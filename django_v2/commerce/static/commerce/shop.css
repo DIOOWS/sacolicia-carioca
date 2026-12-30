@@ -26,10 +26,11 @@
 .shop-hero a{font-weight:700;font-style:italic;font-size:clamp(15px,2vw,21px)}
 .shop-hero a span{font-size:1.35em;line-height:1;margin-left:4px}
 .shop-hero>img{position:absolute;right:0;bottom:-7%;width:49%;height:112%;object-fit:contain;object-position:right bottom;z-index:0;pointer-events:none}
-.category-filter{display:flex;gap:12px;margin:20px 0 15px;align-items:center}
-.category-filter a{border:1.5px solid #ed9c48;border-radius:999px;display:flex;align-items:center;justify-content:center;gap:5px;padding:9px 23px;font-weight:750;color:var(--brown);background:#fff4db;white-space:nowrap}
+.category-filter{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 15px;align-items:center;max-width:100%;padding:3px 2px}
+.category-filter a{border:1.5px solid #ed9c48;border-radius:999px;display:flex;align-items:center;justify-content:center;gap:5px;padding:9px 23px;font-weight:750;color:var(--brown);background:#fff4db;flex:0 0 auto;min-height:42px;max-width:100%;text-align:center;line-height:1.25}
 .category-filter a[aria-current]{background:var(--red);color:#fff4db;border-color:var(--red)}
-.category-filter .shop-icon{width:19px;height:19px}
+.category-filter .shop-icon{width:19px;height:19px;flex:none}
+.category-filter a span{min-width:0;overflow-wrap:anywhere}
 .shop-section-title{margin:22px 0 16px;font-size:clamp(23px,3vw,30px);color:var(--red);font-weight:800;letter-spacing:-.6px;scroll-margin-top:18px}
 .shop-section-title:after{content:'';display:block;height:5px;width:40px;background:#f8751e;border-radius:5px;margin-top:7px}
 .shop-products{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
@@ -75,8 +76,9 @@
 .shop-hero h1:after{height:5px;margin-top:5px}
 .shop-hero a{font-size:clamp(12px,3.4vw,16px);white-space:nowrap}
 .shop-hero>img{width:52%;height:108%;bottom:-5%;right:-2%}
-.category-filter{gap:7px;margin:13px 0 10px;justify-content:space-between}
-.category-filter a{padding:8px 7px;font-size:13px;flex:1;min-width:0}
+/* A horizontal, touch-friendly strip: more categories never compress the chips. */
+.category-filter{flex-wrap:nowrap;justify-content:flex-start;gap:8px;margin:12px 0 9px;padding:4px 3px 7px;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#e5b57d transparent}
+.category-filter a{padding:9px 15px;font-size:13px;flex:0 0 auto;min-height:44px;max-width:90%}
 .category-filter .shop-icon{width:17px;height:17px;flex:none}
 .shop-section-title{margin:15px 0 12px;font-size:22px}
 .shop-section-title:after{height:4px;width:28px;margin-top:5px}
@@ -89,7 +91,7 @@
 .shop-nav a{min-width:0;flex:1;font-size:12px;min-height:53px}
 .shop-shell .wrap.shop-messages{padding:5px 14px 0}
 }
-@media(max-width:340px){.shop-shell .brand{font-size:21px}.shop-shell .brand img{width:48px;height:48px}.category-filter a{font-size:11px}.shop-products h3{font-size:15px}.shop-products .price{font-size:16px}.quick-add button{width:31px}}
+@media(max-width:340px){.shop-shell .brand{font-size:21px}.shop-shell .brand img{width:48px;height:48px}.category-filter a{padding-inline:12px}.shop-products h3{font-size:15px}.shop-products .price{font-size:16px}.quick-add button{width:31px}}
 
 .pwa-install{display:block;margin:0 auto 12px;background:#b90920;color:#fff3dc;font-size:13px}.pwa-install[hidden]{display:none!important}
 
