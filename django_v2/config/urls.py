@@ -14,9 +14,11 @@ def health(request):
 from django.views.generic import RedirectView
 from commerce.auth_views import PortalLoginView, PortalLogoutView
 from commerce.views import catalog
-from commerce import customer_views, order_views
+from commerce import customer_views, order_views, pwa
 
 urlpatterns = [
+    path("manifest.webmanifest", pwa.manifest, name="pwa_manifest"),
+    path("sw.js", pwa.service_worker, name="pwa_worker"),
     path("", catalog, name="catalog"),
     path("cliente/estabelecimento/", customer_views.select_establishment, name="select_establishment"),
     path("cart/", customer_views.cart, name="cart"),

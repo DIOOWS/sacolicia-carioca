@@ -90,3 +90,5 @@
 .shop-shell .wrap.shop-messages{padding:5px 14px 0}
 }
 @media(max-width:340px){.shop-shell .brand{font-size:21px}.shop-shell .brand img{width:48px;height:48px}.category-filter a{font-size:11px}.shop-products h3{font-size:15px}.shop-products .price{font-size:16px}.quick-add button{width:31px}}
+
+.pwa-install{display:block;margin:0 auto 12px;background:#b90920;color:#fff3dc;font-size:13px}.pwa-install[hidden]{display:none!important}

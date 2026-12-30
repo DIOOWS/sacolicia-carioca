@@ -163,3 +163,24 @@ class ProductPhotoTests(TestCase):
         self.assertContains(response, 'type="file"')
         self.assertContains(self.client.get(reverse("admin:index")), "Produtos")
         self.assertContains(self.client.get(reverse("admin:index")), "Clientes")
+
+
+class PWATests(TestCase):
+    def test_manifest_and_worker_are_public(self):
+        response = self.client.get(reverse("pwa_manifest"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/manifest+json")
+        manifest = response.json()
+        self.assertEqual(manifest["name"], "Sacolícia Client")
+        self.assertEqual(manifest["start_url"], reverse("customer_login"))
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual({icon["sizes"] for icon in manifest["icons"]}, {"192x192", "512x512"})
+        worker = self.client.get(reverse("pwa_worker"))
+        self.assertEqual(worker.status_code, 200)
+        self.assertEqual(worker["Service-Worker-Allowed"], "/")
+        self.assertContains(worker, 'req.method !== "GET"')
+        self.assertNotContains(worker, "caches.open")
+
+    def test_customer_only_advertises_install(self):
+        self.assertContains(self.client.get(reverse("customer_login")), 'rel="manifest"')
+        self.assertNotContains(self.client.get(reverse("management_login")), 'rel="manifest"')
