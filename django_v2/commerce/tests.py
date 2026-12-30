@@ -1,4 +1,5 @@
 from django.test import TestCase
+import json
 from django.contrib.auth.models import User
 from django.urls import reverse
 from django.core.exceptions import ValidationError
@@ -151,6 +152,53 @@ class CommerceTests(TestCase):
         self.client.force_login(staff)
         self.assertEqual(self.client.post(url, {"action":"set","quantity":1}, **headers).status_code,403)
 
+    def test_batch_cart_saves_multiple_quantities_and_server_totals(self):
+        other = Product.objects.create(name="Uva", price="4.25", stock=0)
+        url = reverse("cart_batch")
+        def batch(changes):
+            return self.client.post(url, json.dumps({"changes": changes, "source": "cart"}),
+                                    content_type="application/json", HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        response = batch({str(self.prod.pk): 7, str(other.pk): 3})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["quantities"], {str(self.prod.pk):7, str(other.pk):3})
+        self.assertEqual(data["count"], 2)
+        self.assertEqual(data["total"], "30.25")
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["checkout_token"], self.client.session["checkout_token"])
+        old_token = data["checkout_token"]
+        response = batch({str(self.prod.pk):0, str(other.pk):4})
+        self.assertEqual(response.json()["quantities"], {str(other.pk):4})
+        self.assertEqual(response.json()["total"], "17.00")
+        self.assertNotEqual(response.json()["checkout_token"], old_token)
+        self.assertEqual(self.client.session["cart"], {str(other.pk):4})
+
+    def test_batch_rejects_invalid_quantities_inactive_products_and_staff(self):
+        inactive = Product.objects.create(name="Inativo", price="2.00", active=False)
+        url = reverse("cart_batch")
+        def batch(changes):
+            return self.client.post(url, json.dumps({"changes": changes}), content_type="application/json")
+        self.assertEqual(batch({str(self.prod.pk):2}).status_code, 200)
+        for changes in ({str(self.prod.pk):10000}, {str(self.prod.pk):True}, {str(self.prod.pk):3,str(inactive.pk):2}, {"not-id":1}):
+            response = batch(changes)
+            self.assertEqual(response.status_code,400)
+            self.assertEqual(response.json()["quantities"],{str(self.prod.pk):2})
+        staff = User.objects.create_superuser("batchstaff","batch@example.com","test-password")
+        self.client.force_login(staff)
+        self.assertEqual(batch({str(self.prod.pk):1}).status_code,403)
+
+    def test_local_catalog_only_available_when_full_catalog_loaded(self):
+        fruit = Category.objects.get(pk="fruit")
+        self.prod.category = fruit
+        self.prod.save()
+        self.assertContains(self.client.get(reverse("catalog")), 'data-local-catalog="true"')
+        self.assertContains(self.client.get(reverse("catalog")), 'data-category-id="fruit"')
+        self.assertNotContains(self.client.get(reverse("catalog"), {"categoria":"fruit"}), 'data-local-catalog="true"')
+        self.assertNotContains(self.client.get(reverse("catalog"), {"q":"Morango"}), 'data-local-catalog="true"')
+        for i in range(24):
+            Product.objects.create(name=f"Sabor {i}", price="2.50")
+        self.assertNotContains(self.client.get(reverse("catalog")), 'data-local-catalog="true"')
+
     def test_ajax_establishment_and_cart_fallback(self):
         r = self.client.post(reverse("select_establishment"), {"establishment":self.est.pk}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
         self.assertEqual(r.json()["selected"], self.est.pk)
@@ -214,7 +262,8 @@ class ProductPhotoTests(TestCase):
         user = User.objects.create_user("cliente_foto")
         Customer.objects.create(user=user, name="Cliente")
         self.client.force_login(user)
-        self.assertContains(self.client.get(reverse("catalog")), product.image_url)
+        self.assertContains(self.client.get(reverse("catalog")), product.thumbnail_url)
+        self.assertIn("f_auto,q_auto,c_limit,w_560", product.thumbnail_url)
 
     def test_admin_product_form_in_portuguese(self):
         staff = User.objects.create_superuser("adminfoto", "foto@example.com", "long-password-for-test")

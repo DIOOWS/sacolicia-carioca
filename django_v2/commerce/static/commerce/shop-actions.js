@@ -4,7 +4,8 @@
   const ajaxHeaders = {"X-Requested-With": "XMLHttpRequest"};
   const money = new Intl.NumberFormat("pt-BR", {style:"currency",currency:"BRL"});
   const pending = new Map();
-  let flushing = null, navigating = false, cartValid = true, toastTimer;
+  let inFlight = new Map(), confirmed = {}, flushing = null, flushTimer = null;
+  let navigating = false, cartValid = true, syncFailed = false, toastTimer;
   const formUrl = form => new URL(form.getAttribute("action") || location.href, location.href).href;
   const nav = () => document.querySelector(".shop-nav");
   const setText = (el, value) => { if (el) el.textContent = value; };
@@ -27,86 +28,185 @@
     if (minus) minus.disabled = value <= 0;
     if (plus) plus.disabled = value >= MAX_QUANTITY;
   }
+  function busy() {
+    return Boolean(flushing || pending.size || navigating);
+  }
   function updateCheckout() {
     const button = document.querySelector("[data-checkout-form] button[type=submit], [data-checkout-form] button");
-    if (button) button.disabled = Boolean(flushing || pending.size || navigating || !cartValid);
+    if (button) button.disabled = busy() || !cartValid || syncFailed;
   }
-  function updateBasket(payload) {
-    const badge = document.querySelector("[data-cart-count]");
-    if (badge) { setText(badge, payload.count); badge.hidden = !payload.count; }
-    if (!document.querySelector(".shop-cart")) return;
-    const rows = payload.items || {};
-    for (const form of document.querySelectorAll("[data-quantity-form]")) {
-      const id = form.dataset.productId;
-      const item = rows[id];
-      if (!item) continue;
-      form.dataset.confirmed = item.quantity;
-      const row = form.closest("[data-product]");
-      setText(row.querySelector("[data-subtotal]"), money.format(Number(item.subtotal)));
-      const warning = row.querySelector("[data-quantity-error]");
-      if (warning) warning.hidden = item.valid;
-      if (!pending.has(id)) paint(form, item.quantity);
+  function loadConfirmed() {
+    const state = document.getElementById("shop-cart-state");
+    try {
+      const data = JSON.parse(state?.textContent || "{}");
+      confirmed = data && typeof data === "object" && !Array.isArray(data) ? data : {};
+    } catch (_) { confirmed = {}; }
+  }
+  function overlay(data, changes) {
+    for (const [id, job] of changes) {
+      if (job.target > 0) data[id] = job.target;
+      else delete data[id];
     }
-    setText(document.querySelector("[data-cart-total]"), money.format(Number(payload.total)));
+  }
+  function optimisticCart() {
+    const data = {...confirmed};
+    overlay(data, inFlight);
+    overlay(data, pending);
+    return data;
+  }
+  function paintCart() {
+    const data = optimisticCart(), count = Object.keys(data).length;
+    const badge = document.querySelector("[data-cart-count]");
+    if (badge) { setText(badge, count); badge.hidden = !count; }
+    const isCart = Boolean(document.querySelector(".shop-cart"));
+    let cents = 0;
+    for (const form of document.querySelectorAll("[data-quantity-form]")) {
+      const id = form.dataset.productId, quantity = data[id] || 0;
+      form.dataset.confirmed = confirmed[id] || 0;
+      paint(form, quantity);
+      if (!isCart) continue;
+      const row = form.closest("[data-product]");
+      const unit = Math.round(Number(row.dataset.unitPrice) * 100);
+      const subtotal = unit * quantity;
+      if (Number.isFinite(subtotal)) {
+        cents += subtotal;
+        setText(row.querySelector("[data-subtotal]"), money.format(subtotal / 100));
+      }
+      row.hidden = quantity === 0;
+    }
+    if (isCart) {
+      setText(document.querySelector("[data-cart-total]"), money.format(cents / 100));
+      const empty = document.querySelector("[data-cart-empty]");
+      const panel = document.querySelector("[data-checkout-panel]");
+      if (empty) empty.hidden = Boolean(count);
+      if (panel) panel.hidden = !count;
+    }
+    updateCheckout();
+  }
+  function applyServer(payload) {
+    confirmed = payload.quantities;
+    cartValid = payload.valid;
     const token = document.querySelector('[name="checkout_token"]');
     if (token) token.value = payload.checkout_token || "";
-    cartValid = payload.valid;
-    const empty = document.querySelector("[data-cart-empty]");
-    const panel = document.querySelector("[data-checkout-panel]");
-    if (empty) empty.hidden = Boolean(payload.count || pending.size);
-    if (panel) panel.hidden = !payload.count;
-    updateCheckout();
+    paintCart();
+    if (document.querySelector(".shop-cart")) {
+      for (const form of document.querySelectorAll("[data-quantity-form]")) {
+        const id = form.dataset.productId, item = payload.items?.[id];
+        if (pending.has(id)) continue;
+        const row = form.closest("[data-product]");
+        if (item) {
+          setText(row.querySelector("[data-subtotal]"), money.format(Number(item.subtotal)));
+          const warning = row.querySelector("[data-quantity-error]");
+          if (warning) warning.hidden = item.valid;
+        }
+      }
+      if (!pending.size) setText(document.querySelector("[data-cart-total]"), money.format(Number(payload.total)));
+    }
   }
   async function flush() {
     while (pending.size) {
-      const [id, job] = pending.entries().next().value;
-      pending.delete(id);
-      const {form, target} = job;
-      const body = new FormData(form);
-      body.set("action", "set");
-      body.set("quantity", String(target));
+      // Keep all session writes sequential. Up to 100 final quantities per request.
+      inFlight = new Map([...pending].slice(0,100));
+      for (const id of inFlight.keys()) pending.delete(id);
+      const [job] = inFlight.values();
+      const changes = Object.fromEntries([...inFlight].map(([id, item]) => [id, item.target]));
+      const csrf = job.form.querySelector('[name="csrfmiddlewaretoken"]')?.value;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
       try {
-        const response = await fetch(formUrl(form), {method:"POST",body,headers:ajaxHeaders,credentials:"same-origin",cache:"no-store"});
+        const response = await fetch(nav().dataset.cartBatchUrl, {
+          method:"POST", headers:{...ajaxHeaders,"Content-Type":"application/json","X-CSRFToken":csrf},
+          credentials:"same-origin",cache:"no-store",signal:controller.signal,
+          body:JSON.stringify({changes,source:document.querySelector(".shop-cart") ? "cart" : "catalog"})
+        });
         if (response.redirected) { location.assign(response.url); pending.clear(); return; }
-        if (!response.headers.get("Content-Type")?.includes("application/json")) throw new Error("Não foi possível confirmar a alteração.");
+        if (!response.headers.get("Content-Type")?.includes("application/json")) throw new Error("Resposta inválida.");
         const payload = await response.json();
-        form.dataset.confirmed = payload.quantity;
-        if (!payload.ok) {
-          pending.delete(id);
-          paint(form, payload.quantity);
-          notice(payload.error || "Não foi possível atualizar o carrinho.", true);
-        } else if (!pending.has(id)) {
-          paint(form, payload.quantity);
-        }
-        updateBasket(payload);
-        if (body.get("source") === "cart" && !pending.has(id) && payload.ok && payload.quantity === 0) {
-          form.closest("[data-product]")?.remove();
-        }
-      } catch (error) {
-        pending.delete(id);
-        paint(form, Number(form.dataset.confirmed) || 0);
-        notice("Não foi possível confirmar a alteração. Confira o carrinho antes de finalizar.", true);
+        if (!payload.quantities || typeof payload.quantities !== "object") throw new Error("Resposta inválida.");
+        inFlight.clear();
+        syncFailed = false;
+        applyServer(payload);
+        if (!payload.ok) notice(payload.error || "Não foi possível atualizar o carrinho.", true);
+      } catch (_) {
+        // Uncertain commit: the server may have received the update. Do not
+        // permit checkout with an unconfirmed session; require a fresh read.
+        inFlight.clear();
+        pending.clear();
+        syncFailed = true;
         cartValid = false;
+        paintCart();
+        notice("Não foi possível confirmar o carrinho. Abra o carrinho novamente para conferir.", true);
+        return;
+      } finally {
+        clearTimeout(timeout);
+        inFlight.clear();
       }
     }
   }
-  function queueQuantity(form, action) {
-    if (navigating) return;
-    const id = form.dataset.productId;
-    const current = Number(form.querySelector("[data-quantity]").textContent) || 0;
-    const target = action === "remove" ? 0 : action === "decrease" ? Math.max(0,current-1) : Math.min(MAX_QUANTITY,current+1);
-    if (target === current) return;
-    paint(form, target);
-    pending.set(id, {form, target});
-    if (!flushing) {
+  function flushNow() {
+    if (flushTimer !== null) { clearTimeout(flushTimer); flushTimer = null; }
+    if (!flushing && pending.size) {
       flushing = flush().finally(() => { flushing = null; updateCheckout(); });
     }
-    updateCheckout();
+    return flushing || Promise.resolve();
+  }
+  function queueQuantity(form, action) {
+    if (navigating || syncFailed) {
+      if (syncFailed) notice("Abra o carrinho novamente para conferir a conexão.", true);
+      return;
+    }
+    const id = form.dataset.productId;
+    const current = optimisticCart()[id] || 0;
+    const target = action === "remove" ? 0 : action === "decrease" ? Math.max(0,current-1) : Math.min(MAX_QUANTITY,current+1);
+    if (target === current) return;
+    pending.set(id, {form, target});
+    paintCart();
+    // Short coalescing window: rapid taps and different products travel together.
+    if (!flushing && flushTimer === null) flushTimer = setTimeout(flushNow, 140);
   }
   function customerPath(url) {
     return url.origin === location.origin && (url.pathname === "/" ||
       url.pathname === "/cart/" || /^\/orders\/(?:\d+\/)?$/.test(url.pathname) ||
       /^\/profile\/(?:establishments\/(?:new|\d+)\/)?$/.test(url.pathname));
+  }
+  function localCatalog(url, push = true) {
+    const main = document.querySelector('.shop-catalog[data-local-catalog="true"]');
+    if (!main || navigating || url.origin !== location.origin || url.pathname !== "/" ||
+        (url.searchParams.get("page") && url.searchParams.get("page") !== "1")) return false;
+    const category = url.searchParams.get("categoria") || "";
+    const query = (url.searchParams.get("q") || "").trim().slice(0,100);
+    const links = [...main.querySelectorAll(".category-filter a[data-category]")];
+    if (!links.some(a => a.dataset.category === category)) return false;
+    let visible = 0;
+    for (const row of main.querySelectorAll(".shop-products [data-product]")) {
+      const name = row.querySelector("h3")?.textContent || "";
+      row.hidden = Boolean((category && row.dataset.categoryId !== category) ||
+        (query && !name.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR"))));
+      if (!row.hidden) visible++;
+    }
+    for (const link of links) {
+      if (link.dataset.category === category) link.setAttribute("aria-current","true");
+      else link.removeAttribute("aria-current");
+      const params = new URLSearchParams();
+      if (link.dataset.category) params.set("categoria",link.dataset.category);
+      if (query) params.set("q",query);
+      link.href = params.toString() ? "?" + params.toString() : "/";
+    }
+    const empty = main.querySelector("[data-catalog-empty]");
+    if (empty) empty.hidden = Boolean(visible);
+    const search = document.querySelector("[data-shop-search]");
+    if (search) {
+      search.elements.q.value = query;
+      search.elements.categoria.value = category;
+    }
+    for (const form of main.querySelectorAll("[data-quantity-form]")) {
+      form.elements.q.value = query;
+      form.elements.categoria.value = category;
+      form.elements.page.value = 1;
+    }
+    if (push && url.href !== location.href) history.pushState({shop:true},"",url.href);
+    revealCategory(main.querySelector(".category-filter")?.scrollLeft || 0);
+    return true;
   }
   function revealCategory(previousOffset = 0) {
     const strip = document.querySelector(".category-filter");
@@ -136,7 +236,10 @@
     else if (!push && url !== location.href) history.replaceState({shop:true},"",url);
     if (!preserveScroll) window.scrollTo(0,0);
     revealCategory(previousCategoryOffset);
+    loadConfirmed();
+    syncFailed = false;
     cartValid = !document.querySelector("[data-quantity-error]:not([hidden])");
+    paintCart();
   }
   async function navigate(url, options = {}) {
     if (navigating) return;
@@ -145,7 +248,7 @@
     main?.setAttribute("aria-busy","true");
     updateCheckout();
     try {
-      if (flushing) await flushing;
+      await flushNow();
       const response = await fetch(url, {method:options.body ? "POST" : "GET",body:options.body,
         credentials:"same-origin",cache:"no-store",headers:ajaxHeaders});
       if (response.redirected && !customerPath(new URL(response.url))) {
@@ -169,7 +272,7 @@
     const body = new FormData(form);
     navigating = true; select.disabled = true; updateCheckout();
     try {
-      if (flushing) await flushing;
+      await flushNow();
       const response = await fetch(formUrl(form),{method:"POST",body,headers:ajaxHeaders,credentials:"same-origin"});
       if (response.redirected) { location.assign(response.url); return; }
       if (!response.ok) throw new Error("Não foi possível selecionar o estabelecimento.");
@@ -192,12 +295,12 @@
       event.preventDefault();
       const url = new URL(formUrl(form));
       url.search = new URLSearchParams(new FormData(form)).toString();
-      navigate(url.href,{preserveScroll:true}); return;
+      if (!localCatalog(url)) navigate(url.href,{preserveScroll:true}); return;
     }
     if (form.method.toLowerCase() !== "post" || formUrl(form).includes("/logout/") ||
         !form.closest("main") || new URL(formUrl(form)).origin !== location.origin) return;
     event.preventDefault();
-    if (navigating || (form.matches("[data-checkout-form]") && (!cartValid || flushing || pending.size))) return;
+    if (navigating || (form.matches("[data-checkout-form]") && (!cartValid || syncFailed || flushing || pending.size))) return;
     const body = new FormData(form);
     if (event.submitter?.name) body.set(event.submitter.name,event.submitter.value);
     navigate(formUrl(form),{body});
@@ -209,12 +312,21 @@
     const url = new URL(link.href);
     if (!customerPath(url)) return;
     event.preventDefault();
-    navigate(url.href,{preserveScroll:Boolean(link.closest(".category-filter"))});
+    if (!localCatalog(url)) navigate(url.href,{preserveScroll:Boolean(link.closest(".category-filter"))});
   });
   window.addEventListener("popstate", () => {
-    if (nav() && customerPath(new URL(location.href))) navigate(location.href,{push:false});
+    if (nav() && customerPath(new URL(location.href)) && !localCatalog(new URL(location.href),false)) navigate(location.href,{push:false});
   });
+  loadConfirmed();
   revealCategory();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && pending.size) flushNow();
+  });
+  window.addEventListener("beforeunload", event => {
+    if (!pending.size && !flushing) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
   cartValid = !document.querySelector("[data-quantity-error]:not([hidden])");
   updateCheckout();
 })();

@@ -27,5 +27,6 @@ def catalog(request):
     quantities = cart_data(request)
     for product in page:
         product.cart_quantity = quantities.get(str(product.pk), 0)
-    return render(request, "commerce/catalog.html", {"page_obj": page, "query": query, "category": category, "categories": categories, "establishments": establishments, "selected_establishment": selected})
+    local_catalog = not query and not category and page.paginator.num_pages == 1
+    return render(request, "commerce/catalog.html", {"local_catalog": local_catalog, "page_obj": page, "query": query, "category": category, "categories": categories, "establishments": establishments, "selected_establishment": selected})
 

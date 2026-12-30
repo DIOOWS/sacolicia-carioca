@@ -10,12 +10,12 @@
 <form class="shop-search" method="get" action="{% url 'catalog' %}" role="search" data-shop-search><input name="q" value="{{ query }}" placeholder="Qual sabor você procura?" aria-label="Buscar sabor"><input type="hidden" name="categoria" value="{{ category }}"><button aria-label="Buscar">{% include 'commerce/icon.html' with name='search' only %}</button></form>
 </div>
 {% endblock %}
-{% block content %}<main class="wrap shop-catalog">
+{% block content %}<main class="wrap shop-catalog" {% if local_catalog %}data-local-catalog="true"{% endif %}>
 <a class="summer-banner" href="#sabores" aria-label="O sabor que vende! Escolha seus favoritos"><img src="{% static 'commerce/summer-banner.webp' %}" alt="O sabor que vende! Cinco sabores de sacolé gourmet na praia. Escolha seus favoritos." width="1860" height="846" fetchpriority="high"></a>
-<nav class="category-filter" aria-label="Categorias"><a href="?q={{ query|urlencode }}" {% if not category %}aria-current="true"{% endif %}><span>Todos</span></a>{% for item in categories %}<a href="?categoria={{ item.pk|urlencode }}&q={{ query|urlencode }}" {% if category == item.pk %}aria-current="true"{% endif %}>{% if item.pk == 'fruit' %}{% include 'commerce/icon.html' with name='fruit' only %}{% elif item.pk == 'creamy' %}{% include 'commerce/icon.html' with name='creamy' only %}{% endif %}<span>{{ item.name }}</span></a>{% endfor %}</nav>
+<nav class="category-filter" aria-label="Categorias"><a data-category="" href="?q={{ query|urlencode }}" {% if not category %}aria-current="true"{% endif %}><span>Todos</span></a>{% for item in categories %}<a data-category="{{ item.pk }}" href="?categoria={{ item.pk|urlencode }}&q={{ query|urlencode }}" {% if category == item.pk %}aria-current="true"{% endif %}>{% if item.pk == 'fruit' %}{% include 'commerce/icon.html' with name='fruit' only %}{% elif item.pk == 'creamy' %}{% include 'commerce/icon.html' with name='creamy' only %}{% endif %}<span>{{ item.name }}</span></a>{% endfor %}</nav>
 <h2 id="sabores" class="shop-section-title">Sabores disponíveis</h2>
 <section class="products shop-products" aria-label="Produtos">{% for product in page_obj %}
-<article class="product" data-product="{{ product.pk }}"><div class="product-photo">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy" decoding="async">{% else %}<div class="placeholder"><img src="{% static 'brand/logo-sacolicia.jpeg' %}" alt="" width="64" height="64"><span>Foto em breve</span></div>{% endif %}</div>
+<article class="product" data-product="{{ product.pk }}" data-category-id="{{ product.category_id|default_if_none:'' }}"><div class="product-photo">{% if product.image_url %}<img src="{{ product.thumbnail_url }}" alt="{{ product.name }}" loading="lazy" decoding="async">{% else %}<div class="placeholder"><img src="{% static 'brand/logo-sacolicia.jpeg' %}" alt="" width="64" height="64"><span>Foto em breve</span></div>{% endif %}</div>
 <div class="product-body">
 <form method="post" action="{% url 'cart_update' product.pk %}" class="quantity-stepper" data-quantity-form data-product-id="{{ product.pk }}" data-confirmed="{{ product.cart_quantity }}">
 {% csrf_token %}<input type="hidden" name="quantity" value="1"><input type="hidden" name="source" value="catalog"><input type="hidden" name="q" value="{{ query }}"><input type="hidden" name="categoria" value="{{ category }}"><input type="hidden" name="page" value="{{ page_obj.number }}">
@@ -25,6 +25,6 @@
 </form>
 <div class="product-meta"><span class="price">R$ {{ product.price|floatformat:2 }}</span></div>
 </div></article>
-{% empty %}<p class="empty">Nenhum produto disponível no momento.</p>{% endfor %}</section>
+{% endfor %}<p class="empty" data-catalog-empty {% if page_obj.object_list %}hidden{% endif %}>Nenhum produto disponível no momento.</p></section>
 {% if page_obj.has_other_pages %}<nav class="pagination" aria-label="Paginação">{% if page_obj.has_previous %}<a href="?q={{ query|urlencode }}&categoria={{ category|urlencode }}&page={{ page_obj.previous_page_number }}">Anterior</a>{% endif %}<span>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?q={{ query|urlencode }}&categoria={{ category|urlencode }}&page={{ page_obj.next_page_number }}">Próxima</a>{% endif %}</nav>{% endif %}
 </main>{% endblock %}

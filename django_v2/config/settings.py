@@ -20,6 +20,11 @@ url = os.getenv("DJANGO_V2_DATABASE_URL")
 if not url and not DEBUG:
     raise ImproperlyConfigured("Set DJANGO_V2_DATABASE_URL for the private sacolicia schema")
 DATABASES = {"default": dj_database_url.parse(url or f"sqlite:///{BASE_DIR / 'db.sqlite3'}", conn_max_age=0)}
+# Render runs two threads. Reuse their PostgreSQL connections briefly instead of
+# repeating TLS/authentication for every cart action, with stale-connection checks.
+if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
+    DATABASES["default"]["CONN_MAX_AGE"] = 60
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 AUTH_PASSWORD_VALIDATORS = [{"NAME": "django.contrib.auth.password_validation." + name} for name in ["UserAttributeSimilarityValidator", "MinimumLengthValidator", "CommonPasswordValidator", "NumericPasswordValidator"]]
 LANGUAGE_CODE = "pt-br"
 TIME_ZONE = "America/Sao_Paulo"

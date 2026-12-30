@@ -5,6 +5,7 @@ from django.views.decorators.http import require_POST
 from django import forms
 from django.core.paginator import Paginator
 from decimal import Decimal
+import json
 from uuid import uuid4
 from urllib.parse import urlencode
 from django.urls import reverse
@@ -140,6 +141,67 @@ def cart_update(request, pk):
         params = {key: request.POST.get(key, "")[:100] for key in ("q", "categoria", "page") if request.POST.get(key)}
         return redirect(reverse("catalog") + ("?" + urlencode(params) if params else ""))
     return redirect("cart")
+
+@login_required
+@require_POST
+def cart_batch(request):
+    """Persist a group of absolute quantities in a single session write."""
+    customer_for(request)
+    cart = dict(cart_data(request))
+    def result(data, error="", prices=None):
+        # Include the authoritative snapshot so the client can reconcile rapid taps.
+        if prices is None:
+            prices = dict(Product.objects.filter(pk__in=data.keys(), active=True).values_list("pk", "price"))
+        items = {}
+        total = Decimal("0")
+        for key, quantity in data.items():
+            price = prices.get(int(key))
+            if price is not None:
+                subtotal = price * quantity
+                items[key] = {"quantity": quantity, "subtotal": str(subtotal), "valid": 1 <= quantity <= 9999}
+                total += subtotal
+        return JsonResponse({
+            "ok": not error, "error": error, "quantities": data,
+            "count": len(data), "items": items, "total": str(total),
+            "valid": len(items) == len(data) and all(item["valid"] for item in items.values()),
+            "checkout_token": request.session.get("checkout_token", ""),
+        }, status=400 if error else 200)
+
+    try:
+        payload = json.loads(request.body)
+        changes = payload.get("changes") if isinstance(payload, dict) else None
+        if not isinstance(changes, dict) or not 1 <= len(changes) <= 100:
+            raise ValueError
+        for key, quantity in changes.items():
+            if (not key.isascii() or not key.isdigit() or len(key) > 19 or
+                    not 1 <= int(key) <= 9223372036854775807 or str(int(key)) != key or
+                    type(quantity) is not int or not 0 <= quantity <= 9999):
+                raise ValueError
+    except (ValueError, TypeError, UnicodeDecodeError):
+        return result(cart, "Quantidades inválidas. Confira o carrinho.")
+
+    updated = dict(cart)
+    for key, quantity in changes.items():
+        if quantity == 0:
+            updated.pop(key, None)
+        else:
+            updated[key] = quantity
+    if len(updated) > 100:
+        return result(cart, "Limite de 100 produtos diferentes no carrinho.")
+
+    # One product lookup for availability and authoritative prices.
+    required = {int(key) for key, quantity in changes.items() if quantity}
+    prices = dict(Product.objects.filter(pk__in=updated.keys(), active=True).values_list("pk", "price"))
+    if not required.issubset(prices):
+        return result(cart, "Um dos produtos não está mais disponível. Confira o carrinho.")
+
+    if updated != cart:
+        request.session["cart"] = updated
+        request.session.pop("checkout_token", None)
+    if payload.get("source") == "cart" and updated:
+        request.session.setdefault("checkout_token", str(uuid4()))
+    return result(updated, prices=prices)
+
 
 class EstablishmentForm(forms.ModelForm):
     class Meta:

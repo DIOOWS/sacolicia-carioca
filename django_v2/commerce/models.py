@@ -3,6 +3,7 @@ from django.db import models
 from django.core.validators import MinValueValidator
 from decimal import Decimal
 from uuid import uuid4
+from urllib.parse import urlsplit, urlunsplit
 
 class Customer(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, verbose_name="Usuário")
@@ -63,6 +64,22 @@ class Product(models.Model):
     class Meta:
         verbose_name = "Produto"
         verbose_name_plural = "Produtos"
+
+    @property
+    def thumbnail_url(self):
+        """Use a smaller delivery variant without changing the stored original."""
+        if not self.image_url:
+            return ""
+        try:
+            url = urlsplit(self.image_url)
+            if (url.scheme == "https" and url.netloc == "res.cloudinary.com" and
+                    "/image/upload/" in url.path and not url.query and not url.fragment and
+                    "/s--" not in url.path):
+                path = url.path.replace("/image/upload/", "/image/upload/f_auto,q_auto,c_limit,w_560/", 1)
+                return urlunsplit(url._replace(path=path))
+        except ValueError:
+            pass
+        return self.image_url
 
     def __str__(self):
         return self.name

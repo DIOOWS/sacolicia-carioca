@@ -124,7 +124,9 @@
 .shop-shell .wrap.shop-messages:empty{display:none}
 .shop-shell .wrap.shop-messages{position:fixed;bottom:78px;right:0;left:0;z-index:20;max-width:550px;pointer-events:none;padding:8px 12px}
 .shop-messages .empty{box-shadow:0 4px 20px #53240e25}
-.shop-shell main[aria-busy=true]{opacity:.75}
+.shop-shell main[aria-busy=true]::before{content:"";position:fixed;z-index:25;top:0;left:0;width:42%;height:3px;background:#ffb12c;animation:shop-loading 1s ease-in-out infinite}
+@keyframes shop-loading{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
+@media(prefers-reduced-motion:reduce){.shop-shell main[aria-busy=true]::before{animation:none;width:100%}}
 .shop-shell .customer-login{padding:0;overflow:hidden;max-width:485px;margin:22px auto;border-radius:22px}
 .customer-login-banner{display:block;width:100%;height:auto}
 .customer-login .login-body{padding:23px 25px 28px}
