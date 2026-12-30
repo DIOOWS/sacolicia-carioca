@@ -87,12 +87,12 @@ class EstablishmentAdmin(admin.ModelAdmin):
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     form = ProductAdminForm
-    list_display = ("photo_preview", "name", "sku", "price", "stock", "active")
+    list_display = ("photo_preview", "name", "sku", "category", "price", "stock", "active")
     search_fields = ("name", "sku")
-    list_filter = ("active",)
+    list_filter = ("active", "category")
     readonly_fields = ("photo_preview",)
     fieldsets = (
-        ("Dados do produto", {"fields": ("name", "sku", "price", "stock", "active")}),
+        ("Dados do produto", {"fields": ("name", "sku", "category", "price", "stock", "active")}),
         ("Imagem da vitrine", {"fields": ("photo_preview", "image_upload", "image_url")}),
     )
 

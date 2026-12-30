@@ -18,6 +18,7 @@ from commerce import customer_views, order_views
 
 urlpatterns = [
     path("", catalog, name="catalog"),
+    path("cliente/estabelecimento/", customer_views.select_establishment, name="select_establishment"),
     path("cart/", customer_views.cart, name="cart"),
     path("cart/<int:pk>/", customer_views.cart_update, name="cart_update"),
     path("profile/", customer_views.profile, name="profile"),

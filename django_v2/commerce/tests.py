@@ -74,6 +74,29 @@ class CommerceTests(TestCase):
         self.assertNotContains(response, "Gestão")
         self.assertContains(response, "Meus pedidos")
 
+    def test_category_filters_and_quick_add(self):
+        self.prod.category = Product.Category.FRUIT
+        self.prod.save()
+        creamy = Product.objects.create(name="Chocolate", sku="CHO", price="4.00", stock=9, category=Product.Category.CREAMY)
+        response = self.client.get(reverse("catalog"), {"categoria":"fruit"})
+        self.assertContains(response, "Morango")
+        self.assertNotContains(response, "Chocolate")
+        self.assertContains(self.client.get(reverse("catalog"), {"categoria":"creamy"}), creamy.name)
+        response = self.client.post(reverse("cart_update", args=[self.prod.pk]), {"action":"add", "quantity":"1", "categoria":"fruit", "q":"Morang"})
+        self.assertRedirects(response, "/?q=Morang&categoria=fruit")
+        self.assertEqual(self.client.session["cart"][str(self.prod.pk)], 1)
+
+    def test_establishment_selection_is_private_and_used_in_checkout(self):
+        second = Establishment.objects.create(customer=self.customer, name="Filial", address="Rua B")
+        other_user = User.objects.create_user("outra_loja")
+        other_customer = Customer.objects.create(user=other_user, name="Outro")
+        foreign = Establishment.objects.create(customer=other_customer, name="Privado", address="Rua C")
+        url = reverse("select_establishment")
+        self.assertEqual(self.client.post(url, {"establishment":foreign.pk}).status_code, 404)
+        self.assertRedirects(self.client.post(url, {"establishment":second.pk}), reverse("catalog"))
+        self.assertEqual(self.client.get(reverse("catalog")).context["selected_establishment"], second.pk)
+        self.assertEqual(self.client.get(reverse("cart")).context["selected_establishment"], second.pk)
+
     def test_logins_separate_and_permissions_enforced(self):
         self.client.logout()
         staff = User.objects.create_superuser("gestor2", "gestor@example.com", "staff-password")

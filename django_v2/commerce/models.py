@@ -30,6 +30,11 @@ class Establishment(models.Model):
         return self.name
 
 class Product(models.Model):
+    class Category(models.TextChoices):
+        FRUIT = "fruit", "Frutas"
+        CREAMY = "creamy", "Cremosos"
+
+    category = models.CharField("Categoria", max_length=12, choices=Category.choices, blank=True, default="")
     name = models.CharField("Nome", max_length=180)
     sku = models.CharField("Código do produto (SKU)", max_length=60, unique=True)
     price = models.DecimalField("Preço unitário", max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])

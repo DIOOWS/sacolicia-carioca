@@ -6,6 +6,9 @@ from django import forms
 from django.core.paginator import Paginator
 from decimal import Decimal
 from uuid import uuid4
+from urllib.parse import urlencode
+from django.urls import reverse
+from django.contrib import messages
 from .models import Customer, Establishment, Product
 
 def customer_for(request):
@@ -15,6 +18,23 @@ def customer_for(request):
     if customer is None:
         raise PermissionDenied
     return customer
+
+def selected_establishment_for(request, customer):
+    establishments = list(customer.establishments.filter(active=True).order_by("name", "pk"))
+    selected = request.session.get("selected_establishment")
+    ids = {e.pk for e in establishments}
+    if selected not in ids:
+        selected = establishments[0].pk if establishments else None
+    return establishments, selected
+
+@login_required
+@require_POST
+def select_establishment(request):
+    customer = customer_for(request)
+    value = request.POST.get("establishment", "")
+    establishment = get_object_or_404(Establishment, pk=int(value) if value.isdigit() and len(value) < 18 else None, customer=customer, active=True)
+    request.session["selected_establishment"] = establishment.pk
+    return redirect("catalog")
 
 def cart_data(request):
     return request.session.get("cart", {})
@@ -33,10 +53,10 @@ def cart(request):
         total += subtotal
     if len(rows) != len(data):
         request.session["cart"] = {str(row["product"].pk): row["quantity"] for row in rows}
-        from django.contrib import messages
         messages.warning(request, "Produtos indisponíveis foram removidos do carrinho.")
     token = request.session.setdefault("checkout_token", str(uuid4()))
-    return render(request, "commerce/cart.html", {"rows": rows, "total": total, "checkout_token": token, "establishments": customer.establishments.filter(active=True).order_by("name")})
+    establishments, selected = selected_establishment_for(request, customer)
+    return render(request, "commerce/cart.html", {"rows": rows, "total": total, "checkout_token": token, "establishments": establishments, "selected_establishment": selected})
 
 @login_required
 @require_POST
@@ -55,16 +75,19 @@ def cart_update(request, pk):
         if request.POST.get("action") == "add":
             quantity += data.get(key, 0)
         if not 1 <= quantity <= min(product.stock, 9999):
-            from django.contrib import messages
             messages.error(request, "Quantidade indisponível em estoque.")
         elif key in data or len(data) < 100:
             data[key] = quantity
+            if request.POST.get("action") == "add":
+                messages.success(request, "Produto adicionado ao carrinho.")
         else:
-            from django.contrib import messages
             messages.error(request, "Limite de 100 produtos diferentes no carrinho.")
     request.session["cart"] = data
     request.session.pop("checkout_token", None)
-    return redirect("catalog" if request.POST.get("action") == "add" else "cart")
+    if request.POST.get("action") == "add":
+        params = {key: request.POST.get(key, "")[:100] for key in ("q", "categoria", "page") if request.POST.get(key)}
+        return redirect(reverse("catalog") + ("?" + urlencode(params) if params else ""))
+    return redirect("cart")
 
 class EstablishmentForm(forms.ModelForm):
     class Meta:
