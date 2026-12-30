@@ -65,7 +65,7 @@ def notify_payment(request, pk):
 def manager_required(view):
     from functools import wraps
     @wraps(view)
-    @login_required
+    @login_required(login_url="management_login")
     def wrapped(request, *args, **kwargs):
         if not request.user.is_staff or not request.user.has_perm("commerce.change_order"):
             raise PermissionDenied

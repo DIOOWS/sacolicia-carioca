@@ -11,7 +11,8 @@ def health(request):
     except DatabaseError:
         return HttpResponse("database unavailable", status=503)
 
-from django.contrib.auth.views import LogoutView
+from django.views.generic import RedirectView
+from commerce.auth_views import PortalLoginView, PortalLogoutView
 from commerce.views import catalog
 from commerce import customer_views, order_views
 
@@ -29,9 +30,12 @@ urlpatterns = [
     path("gestao/", order_views.management, name="management"),
     path("gestao/pedidos/<int:pk>/", order_views.manage_order, name="manage_order"),
     path("gestao/pedidos/<int:pk>/action/", order_views.manage_action, name="manage_action"),
+    path("cliente/entrar/", PortalLoginView.as_view(), name="customer_login"),
+    path("gestao/entrar/", PortalLoginView.as_view(management=True), name="management_login"),
+    path("admin/login/", RedirectView.as_view(pattern_name="management_login", query_string=True)),
     path("admin/", admin.site.urls),
-    path("accounts/logout/", LogoutView.as_view(next_page="login"), name="logout"),
-    path("accounts/", include("django.contrib.auth.urls")),
+    path("accounts/login/", RedirectView.as_view(pattern_name="customer_login", query_string=True), name="login"),
+    path("accounts/logout/", PortalLogoutView.as_view(), name="logout"),
     path("healthz/", health),
 ]
 

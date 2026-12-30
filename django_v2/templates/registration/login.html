@@ -1,1 +1,10 @@
-{% extends 'base.html' %}{% block title %}Entrar | Sacolícia{% endblock %}{% block content %}<main class="login"><span class="eyebrow">BEM-VINDO</span><h1>Seu próximo pedido começa aqui.</h1><p class="muted">Acesse sua conta de cliente ou gestão.</p><form method="post">{% csrf_token %}{{ form.as_p }}{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}<button type="submit">Entrar</button></form></main>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}{% if portal_management %}Gestão{% else %}Área do cliente{% endif %} | Sacolícia{% endblock %}
+{% block content %}
+<main class="login portal-login {% if portal_management %}management-login{% endif %}">
+  <span class="portal-label">{% if portal_management %}GESTÃO{% else %}ÁREA DO CLIENTE{% endif %}</span>
+  <h1>{% if portal_management %}Acesso administrativo{% else %}Bem-vindo à Sacolícia{% endif %}</h1>
+  <p class="muted">{% if portal_management %}Acesso exclusivo da equipe de gestão.{% else %}Entre para consultar os sabores disponíveis, fazer pedidos e acompanhar suas compras.{% endif %}</p>
+  <form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Entrar</button></form>
+</main>
+{% endblock %}

@@ -1,0 +1,3 @@
+{% extends 'base.html' %}{% block title %}Acesso restrito | Sacolícia{% endblock %}{% block content %}
+<main class="wrap"><section class="panel"><h1>Acesso restrito</h1><p>Esta área não está disponível para o seu perfil.</p>{% if user.is_authenticated %}{% if user.is_staff %}<a class="button" href="{% url 'admin:index' %}">Voltar à administração</a>{% else %}<a class="button" href="{% url 'catalog' %}">Voltar à vitrine</a>{% endif %}{% else %}<a class="button" href="{% url 'customer_login' %}">Entrar</a>{% endif %}</section></main>
+{% endblock %}

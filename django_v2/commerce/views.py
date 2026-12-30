@@ -11,7 +11,7 @@ def catalog(request):
     if not Customer.objects.filter(user=request.user, active=True).exists():
         raise PermissionDenied
     query = request.GET.get("q", "").strip()[:100]
-    products = Product.objects.filter(active=True).order_by("name", "pk")
+    products = Product.objects.filter(active=True, stock__gt=0).order_by("name", "pk")
     if query:
         products = products.filter(name__icontains=query)
     return render(request, "commerce/catalog.html", {"page_obj": Paginator(products, 24).get_page(request.GET.get("page")), "query": query})

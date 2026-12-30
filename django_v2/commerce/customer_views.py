@@ -11,7 +11,10 @@ from .models import Customer, Establishment, Product
 def customer_for(request):
     if request.user.is_staff:
         raise PermissionDenied
-    return get_object_or_404(Customer, user=request.user, active=True)
+    customer = Customer.objects.filter(user=request.user, active=True).first()
+    if customer is None:
+        raise PermissionDenied
+    return customer
 
 def cart_data(request):
     return request.session.get("cart", {})

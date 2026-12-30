@@ -17,6 +17,7 @@ def isolate_postgresql_schema(sender, connection, **kwargs):
 class CommerceConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "commerce"
+    verbose_name = "Sacolícia"
 
     def ready(self):
         connection_created.connect(

@@ -62,3 +62,81 @@ class CommerceTests(TestCase):
         staff=User.objects.create_superuser("gestor","test@example.com","test-password")
         self.client.force_login(staff)
         self.assertEqual(self.client.get(reverse("management")).status_code,200)
+
+    def test_catalog_only_shows_available_products_and_quantity(self):
+        Product.objects.create(name="Sem estoque", sku="ZERO", price="2.50", stock=0)
+        Product.objects.create(name="Produto inativo", sku="OFF", price="2.50", stock=9, active=False)
+        response = self.client.get(reverse("catalog"))
+        self.assertContains(response, "Morango")
+        self.assertContains(response, "<strong>5</strong> unidades disponíveis", html=True)
+        self.assertNotContains(response, "Sem estoque")
+        self.assertNotContains(response, "Produto inativo")
+        self.assertNotContains(response, "Gestão")
+        self.assertContains(response, "Meus pedidos")
+
+    def test_logins_separate_and_permissions_enforced(self):
+        self.client.logout()
+        staff = User.objects.create_superuser("gestor2", "gestor@example.com", "staff-password")
+        self.assertRedirects(self.client.get(reverse("catalog")), reverse("customer_login") + "?next=/", fetch_redirect_response=False)
+        self.assertRedirects(self.client.get(reverse("management")), reverse("management_login") + "?next=/gestao/", fetch_redirect_response=False)
+        response = self.client.post(reverse("customer_login"), {"username":staff.username,"password":"staff-password"})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        response = self.client.post(reverse("management_login"), {"username":self.user.username,"password":"test-password"})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        response = self.client.post(reverse("customer_login"), {"username":self.user.username,"password":"test-password","next":"/gestao/"})
+        self.assertRedirects(response, reverse("catalog"))
+        self.assertEqual(self.client.get(reverse("management")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin:index")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("management_login")).status_code, 403)
+        self.client.post(reverse("logout"))
+        response = self.client.post(reverse("management_login"), {"username":staff.username,"password":"staff-password","next":"/cart/"})
+        self.assertRedirects(response, reverse("management"))
+        self.assertEqual(self.client.get(reverse("cart")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("orders")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("customer_login")).status_code, 403)
+        self.assertRedirects(self.client.post(reverse("logout")), reverse("management_login"))
+
+    def test_inactive_customer_cannot_login(self):
+        self.customer.active = False
+        self.customer.save()
+        self.client.logout()
+        response = self.client.post(reverse("customer_login"), {"username":self.user.username,"password":"test-password"})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+
+class ProductPhotoTests(TestCase):
+    def test_upload_persists_cloudinary_url(self):
+        import io
+        import os
+        from PIL import Image
+        from unittest.mock import patch
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .admin import ProductAdminForm
+
+        buffer = io.BytesIO()
+        Image.new("RGB", (10, 10), "orange").save(buffer, format="PNG")
+        image = SimpleUploadedFile("foto.png", buffer.getvalue(), content_type="image/png")
+        with patch.dict(os.environ, {"CLOUDINARY_CLOUD_NAME":"test", "CLOUDINARY_API_KEY":"test", "CLOUDINARY_API_SECRET":"test"}):
+            with patch("cloudinary.uploader.upload", return_value={"secure_url":"https://res.cloudinary.com/test/image/upload/foto.png"}) as upload:
+                form = ProductAdminForm({"name":"Limão", "sku":"LIM", "price":"3.00","stock":"10","active":True, "image_url":""}, {"image_upload":image})
+                self.assertTrue(form.is_valid(), form.errors)
+                product = form.save()
+                self.assertEqual(product.image_url, "https://res.cloudinary.com/test/image/upload/foto.png")
+                upload.assert_called_once()
+        user = User.objects.create_user("cliente_foto")
+        Customer.objects.create(user=user, name="Cliente")
+        self.client.force_login(user)
+        self.assertContains(self.client.get(reverse("catalog")), product.image_url)
+
+    def test_admin_product_form_in_portuguese(self):
+        staff = User.objects.create_superuser("adminfoto", "foto@example.com", "long-password-for-test")
+        self.client.force_login(staff)
+        response = self.client.get(reverse("admin:commerce_product_add"))
+        self.assertContains(response, "Foto do produto")
+        self.assertContains(response, "Estoque disponível")
+        self.assertContains(response, 'type="file"')
+        self.assertContains(self.client.get(reverse("admin:index")), "Produtos")
+        self.assertContains(self.client.get(reverse("admin:index")), "Clientes")

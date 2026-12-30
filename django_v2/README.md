@@ -15,7 +15,7 @@ python manage.py test commerce
 python manage.py runserver
 ```
 
-A gestão usa /gestao/ e o cadastro usa /admin/. Crie usuário normal no Django Admin e vincule a um Customer ativo. O cliente inicia na vitrine / e cadastra os estabelecimentos em /profile/. O estoque é reservado na aprovação do pedido e devolvido no cancelamento antes da confirmação. A gestão insere o link de cobrança Pix correspondente ao valor, verifica o recebimento no banco e conclui o pedido.
+A área do cliente tem login exclusivo em /cliente/entrar/. A gestão tem login exclusivo em /gestao/entrar/ e cadastros em /admin/. O cliente não pode acessar as rotas administrativas e a gestão não pode usar o carrinho do cliente. Crie usuário normal no Django Admin e vincule a um Customer ativo. O cliente inicia na vitrine / e cadastra os estabelecimentos em /profile/. O estoque é reservado na aprovação do pedido e devolvido no cancelamento antes da confirmação. A gestão insere o link de cobrança Pix correspondente ao valor, verifica o recebimento no banco e conclui o pedido.
 
 ## Render
 Criar serviço separado, branch django-v2, Root Directory django_v2.
@@ -32,3 +32,5 @@ Ambiente:
 
 Executar testes com PostgreSQL antes de migrar clientes reais; proteger as tabelas Django contra acesso pela Data API do Supabase (manter o schema sacolicia fora dos schemas expostos).
 Criar superusuário por mecanismo seguro, não com senha no código. Não há migração automática de usuários ou pedidos do Flask.
+
+Fotos: configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY e CLOUDINARY_API_SECRET no Render. O cadastro de Produtos aceita upload JPG/PNG/WebP (até 5 MB), armazena a imagem no Cloudinary e grava apenas a URL HTTPS. Não use armazenamento local efêmero para fotos.
