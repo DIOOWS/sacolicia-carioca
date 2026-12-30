@@ -9,6 +9,7 @@ from uuid import uuid4
 from urllib.parse import urlencode
 from django.urls import reverse
 from django.contrib import messages
+from django.http import JsonResponse
 from .models import Customer, Establishment, Product
 
 def customer_for(request):
@@ -34,6 +35,8 @@ def select_establishment(request):
     value = request.POST.get("establishment", "")
     establishment = get_object_or_404(Establishment, pk=int(value) if value.isdigit() and len(value) < 18 else None, customer=customer, active=True)
     request.session["selected_establishment"] = establishment.pk
+    if is_ajax(request):
+        return JsonResponse({"ok": True, "selected": establishment.pk})
     return redirect("catalog")
 
 def cart_data(request):
@@ -58,33 +61,82 @@ def cart(request):
     establishments, selected = selected_establishment_for(request, customer)
     return render(request, "commerce/cart.html", {"rows": rows, "total": total, "checkout_token": token, "establishments": establishments, "selected_establishment": selected})
 
+def is_ajax(request):
+    return request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+
+def cart_response(request, data, key, product, error=""):
+    # Prices, item stock and checkout authorization are always server-derived.
+    total = Decimal("0")
+    valid = True
+    items = {}
+    if request.POST.get("source") == "cart":
+        for p in Product.objects.filter(pk__in=data.keys(), active=True):
+            quantity = data[str(p.pk)]
+            subtotal = p.price * quantity
+            items[str(p.pk)] = {"quantity": quantity, "stock": p.stock,
+                               "subtotal": str(subtotal), "valid": quantity <= p.stock}
+            total += subtotal
+            valid = valid and quantity <= p.stock
+        valid = valid and len(items) == len(data)
+    return JsonResponse({
+        "ok": not error, "error": error, "product_id": key,
+        "quantity": data.get(key, 0), "stock": product.stock if product else 0,
+        "count": len(data), "total": str(total), "valid": valid,
+        "items": items, "checkout_token": request.session.get("checkout_token", ""),
+    }, status=400 if error else 200)
+
+
 @login_required
 @require_POST
 def cart_update(request, pk):
     customer_for(request)
-    data = cart_data(request)
+    data = dict(cart_data(request))
     key = str(pk)
-    if request.POST.get("action") == "remove":
-        data.pop(key, None)
-    else:
-        product = get_object_or_404(Product, pk=pk, active=True)
+    action = request.POST.get("action")
+    current = data.get(key, 0)
+    product = Product.objects.filter(pk=pk, active=True).first()
+    error = ""
+    if action == "remove":
+        quantity = 0
+    elif action in ("add", "decrease", "update", "set"):
         try:
-            quantity = int(request.POST.get("quantity", "1"))
+            amount = int(request.POST.get("quantity", "1"))
         except (ValueError, TypeError):
-            quantity = 0
-        if request.POST.get("action") == "add":
-            quantity += data.get(key, 0)
-        if not 1 <= quantity <= min(product.stock, 9999):
-            messages.error(request, "Quantidade indisponível em estoque.")
-        elif key in data or len(data) < 100:
-            data[key] = quantity
-            if request.POST.get("action") == "add":
-                messages.success(request, "Produto adicionado ao carrinho.")
+            amount = -1
+        if amount < 0:
+            quantity, error = current, "Quantidade inválida."
+        elif action == "add":
+            quantity = current + amount
+        elif action == "decrease":
+            quantity = max(0, current - amount)
         else:
-            messages.error(request, "Limite de 100 produtos diferentes no carrinho.")
-    request.session["cart"] = data
-    request.session.pop("checkout_token", None)
-    if request.POST.get("action") == "add":
+            quantity = amount
+    else:
+        quantity, error = current, "Ação inválida."
+    if not error:
+        if quantity == 0:
+            data.pop(key, None)
+        elif not product:
+            error = "Produto indisponível."
+        elif quantity > 9999 or (quantity > product.stock and quantity >= current):
+            error = "Quantidade indisponível em estoque."
+        elif key not in data and len(data) >= 100:
+            error = "Limite de 100 produtos diferentes no carrinho."
+        else:
+            data[key] = quantity
+    if not error and data != cart_data(request):
+        request.session["cart"] = data
+        request.session.pop("checkout_token", None)
+    if is_ajax(request):
+        if request.POST.get("source") == "cart" and data:
+            request.session.setdefault("checkout_token", str(uuid4()))
+        return cart_response(request, data, key, product, error)
+    if error:
+        messages.error(request, error)
+    elif action == "add":
+        messages.success(request, "Produto adicionado ao carrinho.")
+    if request.POST.get("source") == "catalog" or (not request.POST.get("source") and action == "add"):
         params = {key: request.POST.get(key, "")[:100] for key in ("q", "categoria", "page") if request.POST.get(key)}
         return redirect(reverse("catalog") + ("?" + urlencode(params) if params else ""))
     return redirect("cart")

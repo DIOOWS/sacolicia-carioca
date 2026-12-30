@@ -1,10 +1,14 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% load static %}
 {% block title %}{% if portal_management %}Gestão{% else %}Área do cliente{% endif %} | Sacolícia{% endblock %}
 {% block content %}
-<main class="login portal-login {% if portal_management %}management-login{% endif %}">
-  <span class="portal-label">{% if portal_management %}GESTÃO{% else %}ÁREA DO CLIENTE{% endif %}</span>
+<main class="login portal-login {% if portal_management %}management-login{% else %}customer-login{% endif %}">
+  {% if not portal_management %}<img class="customer-login-banner" src="{% static 'commerce/summer-banner.webp' %}" alt="Os cinco sabores gourmet da Sacolícia no verão carioca" width="1860" height="846" fetchpriority="high">{% endif %}
+  <div class="login-body"><span class="portal-label">{% if portal_management %}GESTÃO{% else %}ÁREA DO CLIENTE{% endif %}</span>
   <h1>{% if portal_management %}Acesso administrativo{% else %}Bem-vindo à Sacolícia{% endif %}</h1>
-  <p class="muted">{% if portal_management %}Acesso exclusivo da equipe de gestão.{% else %}Entre para consultar os sabores disponíveis, fazer pedidos e acompanhar suas compras.{% endif %}</p>
-  <form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Entrar</button></form>
+  <p class="muted">{% if portal_management %}Acesso exclusivo da equipe de gestão.{% else %}Entre para fazer seus pedidos.{% endif %}</p>
+  <form method="post">{% csrf_token %}{{ form.non_field_errors }}
+  <p>{{ form.username.label_tag }}{{ form.username }}{{ form.username.errors }}</p>
+  <p>{{ form.password.label_tag }}<span class="password-wrap">{{ form.password }}<button type="button" data-password-toggle aria-label="Mostrar senha" aria-pressed="false"><span data-eye-on>{% include 'commerce/icon.html' with name='eye' only %}</span><span data-eye-off hidden>{% include 'commerce/icon.html' with name='eye-off' only %}</span></button></span>{{ form.password.errors }}</p>
+  <button type="submit">Entrar</button></form></div>
 </main>
 {% endblock %}

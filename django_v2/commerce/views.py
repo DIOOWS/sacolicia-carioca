@@ -3,7 +3,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.shortcuts import render, redirect
 from .models import Customer, Product
-from .customer_views import selected_establishment_for
+from .customer_views import selected_establishment_for, cart_data
 
 @login_required
 def catalog(request):
@@ -22,5 +22,9 @@ def catalog(request):
     else:
         category = ""
     establishments, selected = selected_establishment_for(request, customer)
-    return render(request, "commerce/catalog.html", {"page_obj": Paginator(products, 24).get_page(request.GET.get("page")), "query": query, "category": category, "establishments": establishments, "selected_establishment": selected})
+    page = Paginator(products, 24).get_page(request.GET.get("page"))
+    quantities = cart_data(request)
+    for product in page:
+        product.cart_quantity = quantities.get(str(product.pk), 0)
+    return render(request, "commerce/catalog.html", {"page_obj": page, "query": query, "category": category, "establishments": establishments, "selected_establishment": selected})
 

@@ -3,20 +3,28 @@
 {% block header_extra %}
 <div class="shop-tools">
 {% if establishments %}
-<form class="establishment-select" method="post" action="{% url 'select_establishment' %}">{% csrf_token %}{% include 'commerce/icon.html' with name='shop' only %}
+<form class="establishment-select" data-establishment-form method="post" action="{% url 'select_establishment' %}">{% csrf_token %}{% include 'commerce/icon.html' with name='shop' only %}
 <select name="establishment" aria-label="Seu estabelecimento" onchange="this.form.requestSubmit()">{% for e in establishments %}<option value="{{ e.pk }}" {% if e.pk == selected_establishment %}selected{% endif %}>{{ e.name }}</option>{% endfor %}</select>
 <button type="submit" aria-label="Confirmar estabelecimento">{% include 'commerce/icon.html' with name='chevron' only %}</button></form>
 {% else %}<a class="establishment-select" href="{% url 'establishment_new' %}">{% include 'commerce/icon.html' with name='shop' only %}<span>Cadastrar estabelecimento</span>{% include 'commerce/icon.html' with name='plus' only %}</a>{% endif %}
-<form class="shop-search" method="get" role="search"><input name="q" value="{{ query }}" placeholder="Qual sabor você procura?" aria-label="Buscar sabor"><input type="hidden" name="categoria" value="{{ category }}"><button aria-label="Buscar">{% include 'commerce/icon.html' with name='search' only %}</button></form>
+<form class="shop-search" method="get" action="{% url 'catalog' %}" role="search" data-shop-search><input name="q" value="{{ query }}" placeholder="Qual sabor você procura?" aria-label="Buscar sabor"><input type="hidden" name="categoria" value="{{ category }}"><button aria-label="Buscar">{% include 'commerce/icon.html' with name='search' only %}</button></form>
 </div>
 {% endblock %}
 {% block content %}<main class="wrap shop-catalog">
-<section class="shop-hero"><div class="hero-copy"><h1>O sabor<br>que vende!</h1><a href="#sabores">Escolha seus favoritos <span aria-hidden="true">›</span></a></div><img src="{% static 'commerce/sacoles-banner.webp' %}" alt="" width="480" height="420" fetchpriority="high"></section>
+<a class="summer-banner" href="#sabores" aria-label="O sabor que vende! Escolha seus favoritos"><img src="{% static 'commerce/summer-banner.webp' %}" alt="O sabor que vende! Cinco sabores de sacolé gourmet na praia. Escolha seus favoritos." width="1860" height="846" fetchpriority="high"></a>
 <nav class="category-filter" aria-label="Categorias"><a href="?q={{ query|urlencode }}" {% if not category %}aria-current="true"{% endif %}>Todos</a><a href="?categoria=fruit&q={{ query|urlencode }}" {% if category == 'fruit' %}aria-current="true"{% endif %}>{% include 'commerce/icon.html' with name='fruit' only %}Frutas</a><a href="?categoria=creamy&q={{ query|urlencode }}" {% if category == 'creamy' %}aria-current="true"{% endif %}>{% include 'commerce/icon.html' with name='creamy' only %}Cremosos</a></nav>
 <h2 id="sabores" class="shop-section-title">Sabores disponíveis</h2>
 <section class="products shop-products" aria-label="Produtos">{% for product in page_obj %}
-<article class="product"><div class="product-photo">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy" decoding="async">{% else %}<div class="placeholder"><img src="{% static 'brand/logo-sacolicia.jpeg' %}" alt="" width="64" height="64"><span>Foto em breve</span></div>{% endif %}</div>
-<div class="product-body"><h3>{{ product.name }}</h3><div class="product-bottom"><div><span class="price">R$ {{ product.price|floatformat:2 }}</span><p class="stock-available"><strong>{{ product.stock }}</strong> unidades disponíveis</p></div><form method="post" action="{% url 'cart_update' product.pk %}" class="quick-add">{% csrf_token %}<input type="hidden" name="quantity" value="1"><input type="hidden" name="q" value="{{ query }}"><input type="hidden" name="categoria" value="{{ category }}"><input type="hidden" name="page" value="{{ page_obj.number }}"><button name="action" value="add" aria-label="Adicionar {{ product.name }} ao carrinho">{% include 'commerce/icon.html' with name='plus' only %}</button></form></div></div></article>
+<article class="product" data-product="{{ product.pk }}"><div class="product-photo">{% if product.image_url %}<img src="{{ product.image_url }}" alt="{{ product.name }}" loading="lazy" decoding="async">{% else %}<div class="placeholder"><img src="{% static 'brand/logo-sacolicia.jpeg' %}" alt="" width="64" height="64"><span>Foto em breve</span></div>{% endif %}</div>
+<div class="product-body">
+<form method="post" action="{% url 'cart_update' product.pk %}" class="quantity-stepper" data-quantity-form data-product-id="{{ product.pk }}" data-stock="{{ product.stock }}" data-confirmed="{{ product.cart_quantity }}">
+{% csrf_token %}<input type="hidden" name="quantity" value="1"><input type="hidden" name="source" value="catalog"><input type="hidden" name="q" value="{{ query }}"><input type="hidden" name="categoria" value="{{ category }}"><input type="hidden" name="page" value="{{ page_obj.number }}">
+<button type="submit" name="action" value="decrease" aria-label="Retirar uma unidade de {{ product.name }}" {% if not product.cart_quantity %}disabled{% endif %}>{% include 'commerce/icon.html' with name='minus' only %}</button>
+<div class="quantity-middle"><h3>{{ product.name }}</h3><span class="quantity-label"><output data-quantity aria-label="Quantidade no carrinho">{{ product.cart_quantity }}</output> no carrinho</span></div>
+<button type="submit" name="action" value="add" aria-label="Adicionar {{ product.name }} ao carrinho" {% if product.cart_quantity >= product.stock %}disabled{% endif %}>{% include 'commerce/icon.html' with name='plus' only %}</button>
+</form>
+<div class="product-meta"><span class="price">R$ {{ product.price|floatformat:2 }}</span><p class="stock-available"><strong data-stock-label>{{ product.stock }}</strong> unidades disponíveis</p></div>
+</div></article>
 {% empty %}<p class="empty">Nenhum produto disponível no momento.</p>{% endfor %}</section>
 {% if page_obj.has_other_pages %}<nav class="pagination" aria-label="Paginação">{% if page_obj.has_previous %}<a href="?q={{ query|urlencode }}&categoria={{ category|urlencode }}&page={{ page_obj.previous_page_number }}">Anterior</a>{% endif %}<span>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?q={{ query|urlencode }}&categoria={{ category|urlencode }}&page={{ page_obj.next_page_number }}">Próxima</a>{% endif %}</nav>{% endif %}
 </main>{% endblock %}

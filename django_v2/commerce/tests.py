@@ -68,7 +68,7 @@ class CommerceTests(TestCase):
         Product.objects.create(name="Produto inativo", sku="OFF", price="2.50", stock=9, active=False)
         response = self.client.get(reverse("catalog"))
         self.assertContains(response, "Morango")
-        self.assertContains(response, "<strong>5</strong> unidades disponíveis", html=True)
+        self.assertContains(response, "<strong data-stock-label>5</strong> unidades disponíveis", html=True)
         self.assertNotContains(response, "Sem estoque")
         self.assertNotContains(response, "Produto inativo")
         self.assertNotContains(response, "Gestão")
@@ -96,6 +96,54 @@ class CommerceTests(TestCase):
         self.assertRedirects(self.client.post(url, {"establishment":second.pk}), reverse("catalog"))
         self.assertEqual(self.client.get(reverse("catalog")).context["selected_establishment"], second.pk)
         self.assertEqual(self.client.get(reverse("cart")).context["selected_establishment"], second.pk)
+
+    def test_ajax_cart_quantity_stock_total_and_checkout_token(self):
+        url = reverse("cart_update",args=[self.prod.pk])
+        headers = {"HTTP_X_REQUESTED_WITH":"XMLHttpRequest"}
+        r = self.client.post(url, {"action":"set","quantity":2,"source":"catalog"}, **headers)
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json()["quantity"],2)
+        self.assertEqual(r.json()["count"],1)
+        self.assertContains(self.client.get(reverse("catalog")), 'data-confirmed="2"')
+        self.client.get(reverse("cart"))
+        old_token = self.client.session["checkout_token"]
+        r = self.client.post(url, {"action":"set","quantity":3,"source":"cart"}, **headers)
+        self.assertEqual(r.json()["total"],"7.50")
+        self.assertEqual(r.json()["items"][str(self.prod.pk)]["quantity"],3)
+        self.assertNotEqual(r.json()["checkout_token"],old_token)
+        self.assertEqual(self.client.session["checkout_token"], r.json()["checkout_token"])
+        r = self.client.post(url, {"action":"set","quantity":6,"source":"cart"}, **headers)
+        self.assertEqual(r.status_code,400)
+        self.assertEqual(r.json()["quantity"],3)
+        r = self.client.post(url, {"action":"set","quantity":0,"source":"cart"}, **headers)
+        self.assertEqual(r.json()["count"],0)
+        self.assertEqual(r.json()["total"],"0")
+        self.assertEqual(self.client.session["cart"],{})
+
+    def test_ajax_cart_keeps_stock_and_permissions(self):
+        url = reverse("cart_update",args=[self.prod.pk])
+        headers = {"HTTP_X_REQUESTED_WITH":"XMLHttpRequest"}
+        self.client.post(url, {"action":"set","quantity":5,"source":"catalog"}, **headers)
+        Product.objects.filter(pk=self.prod.pk).update(stock=2)
+        r = self.client.post(url, {"action":"set","quantity":4,"source":"cart"}, **headers)
+        self.assertEqual(r.status_code,200)
+        self.assertFalse(r.json()["valid"])
+        r = self.client.post(url, {"action":"set","quantity":2,"source":"cart"}, **headers)
+        self.assertTrue(r.json()["valid"])
+        r = self.client.post(url, {"action":"bogus","quantity":0,"source":"cart"}, **headers)
+        self.assertEqual(r.status_code,400)
+        self.assertEqual(r.json()["quantity"],2)
+        staff = User.objects.create_superuser("ajaxstaff","test@example.com","test-password")
+        self.client.force_login(staff)
+        self.assertEqual(self.client.post(url, {"action":"set","quantity":1}, **headers).status_code,403)
+
+    def test_ajax_establishment_and_cart_fallback(self):
+        r = self.client.post(reverse("select_establishment"), {"establishment":self.est.pk}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(r.json()["selected"], self.est.pk)
+        url = reverse("cart_update",args=[self.prod.pk])
+        self.assertRedirects(self.client.post(url,{"action":"add","quantity":1,"source":"cart"}),reverse("cart"))
+        self.assertRedirects(self.client.post(url,{"action":"decrease","quantity":1,"source":"catalog"}),reverse("catalog"))
+        self.assertFalse(self.client.session["cart"])
 
     def test_logins_separate_and_permissions_enforced(self):
         self.client.logout()
@@ -183,4 +231,6 @@ class PWATests(TestCase):
 
     def test_customer_only_advertises_install(self):
         self.assertContains(self.client.get(reverse("customer_login")), 'rel="manifest"')
+        self.assertContains(self.client.get(reverse("customer_login")), "summer-banner.webp")
+        self.assertContains(self.client.get(reverse("customer_login")), "Mostrar senha")
         self.assertNotContains(self.client.get(reverse("management_login")), 'rel="manifest"')
